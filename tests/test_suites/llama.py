@@ -1,4 +1,4 @@
-"""llama.cpp `test-backend-ops` coverage for RocJITsu backend regressions.
+"""llama.cpp `test-backend-ops` coverage for rocjitsu backend regressions.
 
 The suite builds the vendored `test-backend-ops` harness once per target and
 then runs one subprocess per selected `OP(params)` case so that a crash or hang

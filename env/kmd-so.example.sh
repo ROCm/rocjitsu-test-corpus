@@ -1,6 +1,6 @@
 # Example environment file for gfx1250 kmd.so simulator runs.
 #
-# Edit ROCJITSU_WORKSPACE or export it before running this file if the RocJITsu
+# Edit ROCJITSU_WORKSPACE or export it before running this file if the rocjitsu
 # build lives somewhere else. IREE tools are expected to be in PATH.
 
 ROCJITSU_WORKSPACE=${ROCJITSU_WORKSPACE:-/home/jakub/rocjitsu/gfx1250-dbt}

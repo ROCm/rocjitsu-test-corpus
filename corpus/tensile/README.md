@@ -82,6 +82,6 @@ checkout automatically. Numeric mode also needs `tensilelite-client`; by default
 the runner looks for `build_tmp/tensilelite/client/tensilelite-client` under the
 TensileLite checkout, or accepts `--prebuilt-client`.
 
-Current kmd.so numeric status on RocJITsu gfx1250 DBT commit
+Current kmd.so numeric status on rocjitsu gfx1250 DBT commit
 `15e78baad4`: the default numeric smoke passes `spmm_b8f8.yaml`,
 `hhs_dgelu_gfx1250.yaml`, and the reduced SGEMM runtime smoke under kmd.so.

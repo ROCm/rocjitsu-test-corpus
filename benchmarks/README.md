@@ -1,4 +1,4 @@
-# Rocjitsu benchmarks
+# rocjitsu benchmarks
 
 Workload sources live under `corpus/benchmarks/`, with a sequential runner in
 `benchmarks/`. Suite TOML files contain case metadata and parameters. Benchmark
@@ -80,7 +80,7 @@ fixed launch settings: Triton tiles 128 × 128 × 64 with four warps and two sta
 DeepSeek tiles 64 × 64 × 128 with eight warps, three stages, and unit base scales.
 The scale tensors also vary by row, column block, and reduction block for validation.
 This manifest defaults to zero warmups and one sample after compile-only preparation,
-with Rocjitsu's default CPU thread budget and the caller's CPU affinity.
+with rocjitsu's default CPU thread budget and the caller's CPU affinity.
 
 Seven of these definitions also support `single`, selecting five cases per
 target (10 target/case combinations):
@@ -370,7 +370,7 @@ not launch these benchmark kernels again.
 Publication metadata is present from the initial checkpoint. Corpus leaves all
 publication fields null, including every `publication.source` field,
 `publication.workflow_commit_sha` and `publication.tensile_commit_sha`. The
-workflow fills them later; corpus still records the measured Rocjitsu commit
+workflow fills them later; corpus still records the measured rocjitsu commit
 SHA and commit timestamp in raw provenance. No external test catalog is required.
 The existing dashboard/publisher is not migrated or verified by this corpus-only
 change; see the schema for the publication metadata contract.

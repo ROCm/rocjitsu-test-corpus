@@ -4,7 +4,7 @@ project(rocjitsu_race_tests LANGUAGES CXX)
 
 if(NOT CMAKE_HIP_ARCHITECTURES)
     message(FATAL_ERROR
-        "RocJITsu race tests require -DCMAKE_HIP_ARCHITECTURES=<gfx target>")
+        "rocjitsu race tests require -DCMAKE_HIP_ARCHITECTURES=<gfx target>")
 endif()
 
 # HIP toolchain detection for corpus tests:
@@ -33,7 +33,7 @@ if(NOT ROCM_PATH)
 endif()
 if(NOT ROCM_PATH OR NOT EXISTS "${ROCM_PATH}/lib/cmake/hip/hip-config.cmake")
     message(FATAL_ERROR
-        "RocJITsu race tests require ROCM_PATH to point at a ROCm SDK root "
+        "rocjitsu race tests require ROCM_PATH to point at a ROCm SDK root "
         "containing lib/cmake/hip/hip-config.cmake")
 endif()
 
@@ -113,7 +113,7 @@ target_link_libraries(race_test_support_test PRIVATE GTest::gtest_main)
 
 list(LENGTH CMAKE_HIP_ARCHITECTURES race_arch_count)
 if(NOT race_arch_count EQUAL 1)
-    message(FATAL_ERROR "RocJITsu race tests require exactly one HIP architecture")
+    message(FATAL_ERROR "rocjitsu race tests require exactly one HIP architecture")
 endif()
 
 if(CMAKE_HIP_ARCHITECTURES STREQUAL "gfx942")
@@ -146,6 +146,6 @@ elseif(CMAKE_HIP_ARCHITECTURES STREQUAL "gfx1250")
     )
 else()
     message(FATAL_ERROR
-        "RocJITsu race tests support gfx942, gfx950, gfx1151 and gfx1250, got "
+        "rocjitsu race tests support gfx942, gfx950, gfx1151 and gfx1250, got "
         "'${CMAKE_HIP_ARCHITECTURES}'")
 endif()

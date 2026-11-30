@@ -63,7 +63,7 @@ Apply the three patches in `patches/qemu/10.1/` with
 commit. They preserve the VFIO-user class code, supply a valid XIO3130
 downstream LinkCap, and advertise opt-in root/switch AtomicOp support for
 implemented guest-RAM atomics. They add no private VFIO-user protocol. For
-example, from the rocJITsu source directory:
+example, from the rocjitsu source directory:
 
 ```sh
 git clone https://gitlab.com/qemu-project/qemu.git /path/to/qemu-10.1-src
@@ -96,7 +96,7 @@ companion modules into the guest image in dependency order. Use the matching
 `/boot/vmlinuz-6.17.0-23-generic` as the launcher's `--kernel`. Record
 `sha256sum` for the package, module, kernel, QEMU binary, and final image.
 The recorded gate used the distribution kernel image; it did not apply a
-rocJITsu kernel patch or build a custom kernel. If rebuilding that kernel,
+rocjitsu kernel patch or build a custom kernel. If rebuilding that kernel,
 start from the source package for the same release with its exact config and
 symbol versions, then rebuild the DKMS module against the resulting headers
 and record the new binary hashes. A kernel with a matching version string but
@@ -227,5 +227,5 @@ hit, and the post-peer-write refetch; `result=PASS` is required. The
 unit test also establishes the negative control: after an external backing
 write, a V$ invalidation alone still returns the stale L2 value, while full
 completion invalidation refetches the new value. These tests exercise UC PCIe
-peer mappings through rocJITsu's conservative fabric coherence model. They do
+peer mappings through rocjitsu's conservative fabric coherence model. They do
 not establish native xGMI or guest cache-maintenance ordering.
