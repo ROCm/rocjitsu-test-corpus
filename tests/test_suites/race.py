@@ -1,7 +1,7 @@
-"""RocJITsu race-detector HIP integration suite.
+"""rocjitsu race-detector HIP integration suite.
 
 The integration programs preserve the original functional and race assertions,
-check HIP operations, and run through a caller-supplied RocJITsu wrapper. Each
+check HIP operations, and run through a caller-supplied rocjitsu wrapper. Each
 filtered test gets a private plugin config and sink directory. The standalone
 mutation kernels in corpus/race/kernels are outside this suite.
 """

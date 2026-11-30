@@ -1,4 +1,4 @@
-"""Offline code-object rewrite coverage for RocJITsu DBT profiles."""
+"""Offline code-object rewrite coverage for rocjitsu DBT profiles."""
 
 from __future__ import annotations
 

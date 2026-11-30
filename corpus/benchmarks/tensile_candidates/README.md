@@ -55,7 +55,7 @@ Generation requires `amdclang++` and other SDK tools on `PATH`. Use
 Use a fresh output directory when changing the selected solution. Generation
 logs, commands, the fixed configuration, and content hashes are retained per
 variant. `CpuThreads` in the generated YAML limits generator parallelism; it does
-not set Rocjitsu's runtime thread budget.
+not set rocjitsu's runtime thread budget.
 
 ## Run
 

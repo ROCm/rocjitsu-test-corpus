@@ -1,7 +1,7 @@
-# RocJITsu Test Corpus
+# rocjitsu Test Corpus
 
 This repository vendors third-party resources and adapts them into test cases
-for RocJITsu regression coverage. The main pytest entrypoint is `tests/test_corpus.py`.
+for rocjitsu regression coverage. The main pytest entrypoint is `tests/test_corpus.py`.
 
 ## Repository Layout
 
@@ -85,7 +85,7 @@ selections. Accepted inputs do not by themselves establish case qualification.
 `semantics`, `llama`, `vulkan`, `race`, `aql`, and `pm4` suites. By default it
 uses target `gfx1201` and selects the first three; the other suites are opt-in.
 
-### RocJITsu race-detector integration
+### rocjitsu race-detector integration
 
 `corpus/race/integration/` owns the gfx942, gfx950, gfx1151 and gfx1250 GoogleTest programs,
 their shared fixture, race-log matcher, CMake build, and case-list configs.
@@ -148,7 +148,7 @@ barrier, the DS or async-load wait before a store, the TENSORcnt wait between
 overlapping tensor transfers from one wave, or one transfer from a partial
 wait. Further cases check that an iterated tensor instruction, a NULL tensor,
 a NOP tile, an empty gather and a store outside the tensor each occupy one
-TENSORcnt slot (for a NULL tensor, a RocJITsu assumption pending hardware
+TENSORcnt slot (for a NULL tensor, a rocjitsu assumption pending hardware
 validation); that zero-filled elements are tracked while padding and a store's
 out-of-tensor elements are not; and that a tile extending past the LDS
 allocation transfers its in-range part. The program also covers async copies
@@ -325,7 +325,7 @@ Preview the selected pytest cases without running them:
 pytest --collect-only tests/test_corpus.py
 ```
 
-Run through RocJITsu with all valid test suites for that target:
+Run through rocjitsu with all valid test suites for that target:
 
 ```bash
 rocjitsu --config /path/to/gfx1201.json -- \
@@ -334,7 +334,7 @@ rocjitsu --config /path/to/gfx1201.json -- \
   --timeout 15
 ```
 
-Run the RocJITsu corpus matrix for all configured gfx targets:
+Run the rocjitsu corpus matrix for all configured gfx targets:
 
 ```bash
 ROCM_VENV=path/to/.venv \
@@ -473,7 +473,7 @@ pytest tests/test_corpus.py \
   -n 8
 ```
 
-Run the same cases through RocJITsu. The run wrapper applies to each harness
+Run the same cases through rocjitsu. The run wrapper applies to each harness
 process, while pytest remains responsible for test timeouts:
 
 ```bash
@@ -491,7 +491,7 @@ The llama adapter has no internal timeout. Use the `pytest-timeout` option
 `<artifact-directory>/llama/<target>/cases/<op>.<digest>.log` with the
 command, outcome, and captured output, plus a matching `*.outcome.json` record.
 
-The slowest `gfx1201` case under RocJITsu needs about 14 seconds
+The slowest `gfx1201` case under rocjitsu needs about 14 seconds
 serially, so eight workers contending for one GPU can push it over the limit and
 report a timeout that a serial run does not reproduce. Re-run a lone unexpected
 timeout without `-n` to confirm it, or raise pytest's `--timeout`.

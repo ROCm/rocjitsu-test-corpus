@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: MIT
 
-"""Run parameterized Rocjitsu performance benchmarks from a suite TOML."""
+"""Run parameterized rocjitsu performance benchmarks from a suite TOML."""
 
 from __future__ import annotations
 
@@ -411,7 +411,7 @@ def prepare_command(
     samples: int,
     plugin_profile: str = "none",
 ) -> PreparedCommand:
-    """Construct one shell-free Rocjitsu workload command."""
+    """Construct one shell-free rocjitsu workload command."""
 
     output_root = Path(output).expanduser().resolve()
     workload_path = (

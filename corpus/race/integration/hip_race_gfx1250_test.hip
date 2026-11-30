@@ -1111,7 +1111,7 @@ __global__ void tensor_load_then_empty_kernel(TensorDesc real, TensorDesc empty,
 }
 
 // count = 0: a NULL tensor (CDNA5 ISA 10.11.4, Table 62). That a NULL tensor takes a
-// TENSORcnt slot is a RocJITsu assumption pending hardware validation; only
+// TENSORcnt slot is a rocjitsu assumption pending hardware validation; only
 // under it does s_wait_tensorcnt 1 retire the real load.
 TEST_F(Gfx1250RaceTest, tensor_load_null_tensor_counts) {
   auto *src = allocWithData<int>(kTileElements);
@@ -1561,7 +1561,7 @@ TEST_F(Gfx1250RaceTest, tensor_load_padding_peer_stripe_race) {
 // The TDM keeps processing the whole descriptor past an out-of-range LDS
 // address, so the in-range half transfers normally (CDNA5 ISA 10.11.6). With
 // LDS_CONFIG.ADDR_OUT_OF_RANGE_REPORTING set, hardware also reports MEMVIOL to
-// the wave once the descriptor completes; RocJITsu does not model that report.
+// the wave once the descriptor completes; rocjitsu does not model that report.
 // The ISA leaves the global values a store writes from out-of-range LDS
 // undefined, so the store case checks only its in-range half.
 constexpr int kLdsAllocation = 2048;
@@ -1613,7 +1613,7 @@ TEST_F(Gfx1250RaceTest, tensor_store_past_lds_allocation) {
 // address, until s_wait_asynccnt retires the copy (CDNA5 ISA 10.8). Async
 // copies may access LDS out of order with each other (10.8), so a wave needs
 // that wait before touching a copy's LDS bytes. The ISA does not specify their
-// LDS order relative to DS instructions, so as a conservative rule RocJITsu
+// LDS order relative to DS instructions, so as a conservative rule rocjitsu
 // also reports an async store that reads bytes of the same wave's pending DS
 // write until s_wait_dscnt completes it. STOREcnt does not cover async stores.
 // Loads complete in order with loads and stores with stores, but loads and
@@ -1790,7 +1790,7 @@ TEST_F(Gfx1250RaceTest, async_store_shared_source) {
 }
 
 // The ISA does not specify the LDS order of a DS write and a later async store
-// of the same bytes, so as a conservative rule RocJITsu reports the store unless
+// of the same bytes, so as a conservative rule rocjitsu reports the store unless
 // s_wait_dscnt completes the write first.
 template <bool WaitForDs> __global__ void async_store_after_ds_write_kernel(int *dst) {
   ldsWrite(lane() * kElementBytes, 100 + lane());
@@ -3129,7 +3129,7 @@ TEST_F(Gfx1250RaceTest, flat_global_dscnt_below_capacity_race) {
 // use of the oldest DS result. A lane permute uses the LDS hardware without LDS
 // memory (CDNA5 ISA 11.2.3), and LDS operations count on DScnt in order (CDNA5
 // ISA 5.7.1.4), so the permute takes the last DScnt slot. DS_NOP does too, as
-// RocJITsu's memory-wait checker models it.
+// rocjitsu's memory-wait checker models it.
 template <int Younger, bool Nop = false>
 __global__ void bpermute_dscnt_capacity_kernel(int *dst) {
   static_assert(Younger < kCounterCapacity);
