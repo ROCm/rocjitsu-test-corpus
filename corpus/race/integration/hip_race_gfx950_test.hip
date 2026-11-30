@@ -476,12 +476,11 @@ TEST_F(Gfx950RaceTest, vmcnt_below_capacity_race) {
 
 // --- FLAT participation under counter pressure (#12237) ---
 
-// Fill one counter exactly, then issue a FLAT load. Only a FLAT using that
-// domain needs a free slot and therefore proves the oldest result complete.
-// A FLAT in the other domain must leave the missing-wait race detectable.
-// Explicit-wait controls use the same addresses and instruction sequence.
-template <bool FlatIsLds, bool WaitForLds>
-__global__ void flat_after_full_lgkmcnt_kernel(const int *src, int *dst) {
+// Generic FLAT reserves both counters for either address route. A full
+// counter forces the oldest ordered load to complete before FLAT can issue.
+// With one slot available, the same consumer still needs an explicit wait.
+template <bool FlatIsLds, bool WaitForLds, int PriorLoads = kCdnaLgkmcntCapacity>
+__global__ void flat_after_lgkmcnt_loads_kernel(const int *src, int *dst) {
   __shared__ int lds[64];
   const int tid = static_cast<int>(threadIdx.x);
   lds[tid] = tid + 1;
@@ -504,15 +503,15 @@ __global__ void flat_after_full_lgkmcnt_kernel(const int *src, int *dst) {
                : [producer] "=&v"(producer), [flat_result] "=&v"(flat_result),
                  [result] "=&v"(result)
                : [lds_address] "v"(tid * 4), [flat_address] "v"(flat_address),
-                 [younger_reads] "n"(kCdnaLgkmcntCapacity - 1),
+                 [younger_reads] "n"(PriorLoads - 1),
                  [lgkmcnt] "n"(WaitForLds ? 0 : kFlatLgkmcntNoWait)
                : "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",
                  "v26", "v27", "v28", "v29", "memory");
   dst[tid] = result;
 }
 
-template <bool FlatIsLds, bool WaitForVmem>
-__global__ void flat_after_full_vmcnt_kernel(const int *src, int *dst) {
+template <bool FlatIsLds, bool WaitForVmem, int PriorLoads = kCdnaVmcntCapacity>
+__global__ void flat_after_vmcnt_loads_kernel(const int *src, int *dst) {
   __shared__ int lds[64];
   const int tid = static_cast<int>(threadIdx.x);
   lds[tid] = tid + 1;
@@ -532,49 +531,65 @@ __global__ void flat_after_full_vmcnt_kernel(const int *src, int *dst) {
                : [producer] "=&v"(producer), [younger] "=&v"(younger),
                  [flat_result] "=&v"(flat_result), [result] "=&v"(result)
                : [global_address] "v"(&src[tid]), [flat_address] "v"(flat_address),
-                 [younger_loads] "n"(kCdnaVmcntCapacity - 1),
+                 [younger_loads] "n"(PriorLoads - 1),
                  [vmcnt] "n"(WaitForVmem ? 0 : kFlatVmcntNoWait)
                : "memory");
   dst[tid] = result;
 }
 
-TEST_F(Gfx950RaceTest, flat_global_does_not_advance_lgkmcnt_race) {
-  flat_after_full_lgkmcnt_kernel<false, false><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
+TEST_F(Gfx950RaceTest, flat_global_advances_lgkmcnt_at_capacity) {
+  flat_after_lgkmcnt_loads_kernel<false, false><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+}
+
+TEST_F(Gfx950RaceTest, flat_global_below_lgkmcnt_capacity_race) {
+  flat_after_lgkmcnt_loads_kernel<false, false, kCdnaLgkmcntCapacity - 1>
+      <<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectRace(kLgkmcntBelowCapacityRaceExpectation);
 }
 
 TEST_F(Gfx950RaceTest, flat_global_full_lgkmcnt_waited) {
-  flat_after_full_lgkmcnt_kernel<false, true><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
+  flat_after_lgkmcnt_loads_kernel<false, true><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectNoRace();
 }
 
 TEST_F(Gfx950RaceTest, flat_lds_advances_lgkmcnt_at_capacity) {
-  flat_after_full_lgkmcnt_kernel<true, false><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
+  flat_after_lgkmcnt_loads_kernel<true, false><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectNoRace();
 }
 
-TEST_F(Gfx950RaceTest, flat_lds_does_not_advance_vmcnt_race) {
-  flat_after_full_vmcnt_kernel<true, false><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
+TEST_F(Gfx950RaceTest, flat_lds_advances_vmcnt_at_capacity) {
+  flat_after_vmcnt_loads_kernel<true, false><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+}
+
+TEST_F(Gfx950RaceTest, flat_lds_below_vmcnt_capacity_race) {
+  flat_after_vmcnt_loads_kernel<true, false, kCdnaVmcntCapacity - 1>
+      <<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectRace(kVmcntBelowCapacityRaceExpectation);
 }
 
 TEST_F(Gfx950RaceTest, flat_lds_full_vmcnt_waited) {
-  flat_after_full_vmcnt_kernel<true, true><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
+  flat_after_vmcnt_loads_kernel<true, true><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectNoRace();
 }
 
 TEST_F(Gfx950RaceTest, flat_global_advances_vmcnt_at_capacity) {
-  flat_after_full_vmcnt_kernel<false, false><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
+  flat_after_vmcnt_loads_kernel<false, false><<<1, 64>>>(allocWithData<int>(64), alloc<int>(64));
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectNoRace();
