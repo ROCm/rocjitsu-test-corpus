@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 409088
+s_mul_i32 s12, ttmp9, 411648
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63533,6 +63533,65 @@ checkpoint 797
 clear_results
 gh_float_reduce vcc_lo, 1250, 32
 checkpoint 798
+
+; Cover every byte in both formats, including special values and byte selectors.
+.macro gh_fp8_half_decode base
+clear_results
+v_add_nc_u32 v8, \base, v0
+v_mov_b32 v10, 3
+.irp byte,0,1,2,3
+v_lshlrev_b32 v9, 8*\byte, v8
+.if \byte == 0
+v_cvt_f16_fp8_e32 v16.l, v9
+v_cvt_f16_bf8_e32 v20.l, v9
+.else
+v_cvt_f16_fp8_e64 v[16+\byte].l, v9 byte_sel:\byte
+v_cvt_f16_bf8_e64 v[20+\byte].l, v9 byte_sel:\byte
+.endif
+v_cmp_class_f16 vcc_lo, v[16+\byte].l, v10.l
+v_cndmask_b32 v[16+\byte], v[16+\byte], 0x7e00, vcc_lo
+v_cmp_class_f16 vcc_lo, v[20+\byte].l, v10.l
+v_cndmask_b32 v[20+\byte], v[20+\byte], 0x7e00, vcc_lo
+.endr
+.endm
+
+gh_fp8_half_decode 0
+checkpoint 799
+gh_fp8_half_decode 64
+checkpoint 800
+gh_fp8_half_decode 128
+checkpoint 801
+gh_fp8_half_decode 192
+checkpoint 802
+
+; Use the original 64 pairs of signed four-bit integer numerators.
+clear_results
+v_lshrrev_b32 v12, 2, v0
+gh_input_word v8, vcc_lo, v12, 0x41dd1e2e, 0xf1221332, 0xd4043dd2, 0x2f13f312, 0xc310dc10, 0xdf21feff, 0xf2f41d1d, 0x0d20e04d, 0x312cf3c2, 0x334e42df, 0x13f4332e, 0xdccdee2c, 0xfdd4cd40, 0x30312ec2, 0xf31ccdce, 0x2dccf13c
+v_and_b32 v13, 3, v0
+v_lshlrev_b32 v13, 3, v13
+v_lshrrev_b32 v8, v13, v8
+v_bfe_i32 v10, v8, 0, 4
+v_bfe_i32 v11, v8, 4, 4
+v_cvt_f32_i32 v10, v10
+v_cvt_f32_i32 v11, v11
+v_cvt_pk_rtz_f16_f32 v8, v10, v11
+v_cvt_pk_fp8_f16 v16.l, v8
+v_cvt_pk_bf8_f16 v17.l, v8
+v_cvt_pk_f16_fp8 v18, v16.l
+v_cvt_pk_f16_bf8 v19, v17.l
+
+; Restart the generator, as the single-input stochastic test does.
+gh_input_word v8, vcc_lo, v12, 0x01fe02fe, 0x0401fdfd, 0x01030302, 0xff010202, 0x03fdfd02, 0xfd040004, 0xff030102, 0x02ff0103, 0xfdfc0100, 0xfc030100, 0xfffeffff, 0xfdff0201, 0x01fd01fd, 0xff02ff04, 0xfe0004fd, 0x00fd0200
+v_bfe_i32 v8, v8, v13, 8
+v_cvt_f32_i32 v8, v8
+v_cvt_f16_f32 v8.l, v8
+v_add_nc_u32 v9, 0x1234, v0
+v_cvt_sr_fp8_f16 v20, v8.l, v9
+v_cvt_sr_bf8_f16 v21, v8.l, v9
+v_cvt_f16_fp8 v22.l, v20
+v_cvt_f16_bf8 v23.l, v21
+checkpoint 803
 
 .Lfinish:
 s_wait_storecnt 0

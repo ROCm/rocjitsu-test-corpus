@@ -798,3 +798,8 @@
 "cts_stochastic_half_pack",
 "cts_classify",
 "cts_f32_wave_reduce",
+"cts_fp8_to_half_bytes_0",
+"cts_fp8_to_half_bytes_64",
+"cts_fp8_to_half_bytes_128",
+"cts_fp8_to_half_bytes_192",
+"cts_fp8_half_roundtrip",
