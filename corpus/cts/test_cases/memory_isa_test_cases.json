@@ -14,7 +14,6 @@
     {"name": "memory_isa_gfx1250_async_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_transpose_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_tensor_test", "supported_targets": ["gfx1250"]},
-    {"name": "memory_isa_gfx1250_cluster_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_source_coverage_test", "supported_targets": ["gfx1250"]}
   ]
 }

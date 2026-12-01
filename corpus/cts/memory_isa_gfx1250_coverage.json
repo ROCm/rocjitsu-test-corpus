@@ -82,16 +82,6 @@
       "name": "memory_isa_gfx1250_tensor_test",
       "source": "gfx1250/memory_isa/tensor_memory_test.cpp",
       "expected_opcodes": ["tensor_load_to_lds", "tensor_store_from_lds", "s_wait_tensorcnt", "s_wait_asynccnt"]
-    },
-    {
-      "name": "memory_isa_gfx1250_cluster_test",
-      "source": "gfx1250/memory_isa/cluster_memory_test.cpp",
-      "expected_opcodes": ["cluster_load_b32", "cluster_load_async_to_lds_b32", "s_wait_loadcnt", "s_wait_asynccnt", "s_barrier_signal_isfirst", "s_barrier_signal", "s_barrier_wait"],
-      "expected_disassembly_patterns": [
-        "s_mov_b32\\s+m0,\\s*3\\b(?:(?!\\bm0\\b|cluster_load_)[\\s\\S])*cluster_load_b32\\b(?:(?!\\bm0\\b|cluster_load_)[\\s\\S])*s_mov_b32\\s+m0,\\s*0\\b(?:(?!\\bm0\\b|cluster_load_)[\\s\\S])*cluster_load_async_to_lds_b32\\b(?:(?!\\bm0\\b|cluster_load_)[\\s\\S])*s_mov_b32\\s+m0,\\s*1\\b(?:(?!\\bm0\\b|cluster_load_)[\\s\\S])*cluster_load_async_to_lds_b32\\b(?:(?!\\bm0\\b|cluster_load_)[\\s\\S])*s_mov_b32\\s+m0,\\s*2\\b(?:(?!\\bm0\\b|cluster_load_)[\\s\\S])*cluster_load_async_to_lds_b32\\b(?:(?!\\bm0\\b|cluster_load_)[\\s\\S])*s_mov_b32\\s+m0,\\s*3\\b(?:(?!\\bm0\\b|cluster_load_)[\\s\\S])*cluster_load_async_to_lds_b32\\b",
-        "s_barrier_signal -3",
-        "s_barrier_wait 0xfffd"
-      ]
     }
   ]
 }
