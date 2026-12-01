@@ -28,8 +28,9 @@ allocates four vCPUs and 12 GiB per guest and uses QEMU TCG.
 
 The [corpus workflow](../../.github/workflows/vfio-system-cts.yml) runs on
 relevant pull requests, pushes to `develop`, and manual dispatch. It builds
-the pinned simulator and tests the corpus checkout. The rocm-systems Release
-lane uses the same two corpus actions to test its simulator checkout.
+rocm-systems `develop` and tests the corpus checkout. The rocm-systems Release
+lane builds its simulator checkout and runs the same two actions from corpus
+`develop`.
 Both lanes run the socket transport and launcher checks first. They restore
 a checksummed QEMU/kernel/AMDGPU base or build it from upstream sources on a
 cache miss. Each run builds its two initramfs images using the simulator's
@@ -49,11 +50,10 @@ for 14 days.
 
 ## Run locally
 
-Check out `ROCm/rocm-systems` at the `SYSTEMS_REF` pinned in the
-[corpus workflow](../../.github/workflows/vfio-system-cts.yml). Set `ROCJITSU`
-to the absolute path to that checkout's `emulation/rocjitsu` directory. At that
-revision, CMake reads `ROCJITSU_SYSTEM_CTS_DIR` and adds the `vfio_system_cts`
-build target.
+Check out the `develop` branch of `ROCm/rocm-systems` and set `ROCJITSU` to
+the absolute path to its `emulation/rocjitsu` directory. CMake reads
+`ROCJITSU_SYSTEM_CTS_DIR` and adds the `vfio_system_cts` target. To repeat a
+specific CI run, use the simulator commit recorded by that run's checkout step.
 
 Set `CORPUS` to the absolute path to the `rocjitsu-test-corpus` root, `BUILD`
 to a Release build directory, and `GUEST_WORK` to a short absolute output path.

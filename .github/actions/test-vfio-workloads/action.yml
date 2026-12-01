@@ -26,7 +26,7 @@ runs:
       run: |
         sudo -n apt-get -o Acquire::Retries=5 update
         sudo -n apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
-          busybox-static cpio pigz libglib2.0-0t64 libdrm-common zstd
+          busybox-static cpio pigz libglib2.0-0t64 libdrm-common libfdt1 zstd
 
     - name: Restore the pinned QEMU and AMDGPU guest base
       id: cache
