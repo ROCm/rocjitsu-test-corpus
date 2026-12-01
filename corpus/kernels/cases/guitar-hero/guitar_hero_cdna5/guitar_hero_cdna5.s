@@ -63425,6 +63425,9 @@ s_cbranch_scc0 .Llinear_global_done
 s_wait_storecnt 0
 global_load_tr8_b64 v[22:23], v38, s[14:15]
 global_load_tr16_b128 v[24:27], v39, s[14:15]
+; The other CTS wrapper also used the element-scaled address form.
+v_lshrrev_b32 v38, 4, v39
+global_load_tr16_b128 v[28:31], v38, s[14:15] scale_offset
 s_wait_loadcnt 0
 .Llinear_global_done:
 checkpoint 790

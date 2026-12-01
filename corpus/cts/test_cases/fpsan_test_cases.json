@@ -46,14 +46,6 @@
       "supported_targets": ["gfx1100", "gfx1201", "gfx1250"]
     },
     {
-      "name": "fpsan_global_load_tr_test",
-      "supported_targets": ["gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_global_load_tr_gfx12_w64_test",
-      "supported_targets": ["gfx1201"]
-    },
-    {
       "name": "fpsan_wmma_gfx12_test",
       "supported_targets": ["gfx1201"]
     },

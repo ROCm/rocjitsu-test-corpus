@@ -1935,7 +1935,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; gfx12 delivers workgroup id X in ttmp9.
-s_mul_i32 s12, ttmp9, 336896
+s_mul_i32 s12, ttmp9, 337408
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -28696,6 +28696,45 @@ checkpoint 656
 clear_results
 gh_float_reduce \cc, 1201, 32
 checkpoint 657
+
+; Match the original linear address stride and payload in each wave mode.
+clear_results
+s_wait_storecnt 0
+s_barrier_signal -1
+s_barrier_wait -1
+s_load_b64 s[14:15], s[0:1], 32
+s_wait_kmcnt 0
+s_lshl_b32 s12, ttmp9, 12
+s_wait_alu 0xfffe
+s_add_u32 s14, s14, s12
+s_addc_u32 s15, s15, 0
+.if GUITAR_HERO_WAVE_SIZE == 32
+v_lshlrev_b32 v52, 4, v0
+v_mul_lo_u32 v64, 0x00080008, v3
+v_add_nc_u32 v64, 0x30013000, v64
+v_add_nc_u32 v65, 0x00020002, v64
+v_add_nc_u32 v66, 0x00040004, v64
+v_add_nc_u32 v67, 0x00060006, v64
+global_store_b128 v52, v[64:67], s[14:15]
+s_wait_storecnt 0
+global_load_tr_b128 v[16:19], v52, s[14:15]
+.else
+v_lshlrev_b32 v52, 3, v0
+v_mul_lo_u32 v64, 0x00040004, v3
+v_add_nc_u32 v64, 0x30013000, v64
+v_add_nc_u32 v65, 0x00020002, v64
+global_store_b64 v52, v[64:65], s[14:15]
+v_lshlrev_b32 v53, 2, v0
+v_add_nc_u32 v53, 1024, v53
+v_mul_lo_u32 v64, 0x04040404, v3
+v_add_nc_u32 v64, 0x03020100, v64
+global_store_b32 v53, v64, s[14:15]
+s_wait_storecnt 0
+global_load_tr_b128 v[16:17], v52, s[14:15]
+global_load_tr_b64 v20, v53, s[14:15]
+.endif
+s_wait_loadcnt 0
+checkpoint 658
 
 .Lfinish:
 s_wait_storecnt 0

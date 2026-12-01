@@ -208,10 +208,6 @@ if(CTS_HAS_RDNA3 OR CTS_HAS_GFX12)
     fpsan_add_hip_test(fpsan_xlane_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")
 endif()
-if(CTS_HAS_GFX12)
-    fpsan_add_hip_test(fpsan_global_load_tr_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/global_load_tr_test.cpp")
-endif()
 if(CTS_HAS_RDNA3)
     fpsan_add_hip_test(fpsan_wmma_gfx11_test
         "${CTS_TEST_CASES_DIR}/rdna3/fpsan/wmma_gfx11_test.cpp")
@@ -332,13 +328,6 @@ if(CTS_HAS_CDNA3)
 endif()
 
 if(CTS_HAS_RDNA4)
-    fpsan_add_hip_test(fpsan_global_load_tr_gfx12_w64_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/global_load_tr_test.cpp")
-    target_compile_definitions(fpsan_global_load_tr_gfx12_w64_test
-        PRIVATE
-            FPSAN_TEST_GLOBAL_LOAD_TR_W64=1
-            FPSAN_TEST_FORCE_WAVE_SIZE=64)
-    fpsan_enable_wave64(fpsan_global_load_tr_gfx12_w64_test)
 
     fpsan_add_hip_test(fpsan_wmma_gfx12_test
         "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_test.cpp")
