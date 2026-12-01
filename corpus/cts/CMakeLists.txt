@@ -228,8 +228,6 @@ if(CTS_HAS_RDNA3 OR CTS_HAS_GFX12 OR
             endif()
         endforeach()
     endif()
-    fpsan_add_hip_test(fpsan_amdgcn_ldexp_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/amdgcn_ldexp_test.cpp")
 endif()
 
 if(CTS_HAS_RDNA3)

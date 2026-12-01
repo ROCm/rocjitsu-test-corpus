@@ -653,3 +653,5 @@
 "cts_math_f64",
 "cts_math_f16",
 "cts_dot2",
+"cts_ldexp_f32_f16",
+"cts_ldexp_f64",

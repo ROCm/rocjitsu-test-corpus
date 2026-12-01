@@ -51,7 +51,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 5120
+s_mul_i32 s12, s68, 6144
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -164,6 +164,16 @@ checkpoint 8
 clear_results
 gh_dot2 vcc, 942
 checkpoint 9
+
+; Checkpoint 10: cts_ldexp_f32_f16
+clear_results
+gh_ldexp_f32_f16 vcc
+checkpoint 10
+
+; Checkpoint 11: cts_ldexp_f64
+clear_results
+gh_ldexp_f64 vcc
+checkpoint 11
 
 s_waitcnt 0
 s_endpgm

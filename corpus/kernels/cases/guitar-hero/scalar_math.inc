@@ -141,3 +141,36 @@ v_dot2_bf16_bf16 v18.l, v9, v9, v12.l
 v_dot2_f32_bf16 v19, v9, v9, v10
 .endif
 .endm
+
+; The ldexp launch had 64 inputs. Select by local ID so the second wave
+; of a wave32 workgroup uses the second half of the original sequence.
+.macro gh_ldexp_inputs cc
+v_lshrrev_b32 v12, 2, v0
+gh_input_word v8, \cc, v12, 0x0801f8fb, 0x02ff07fc, 0x0008f9fa, 0x02fc05f8, 0xf808fafd, 0x010407f8, 0x08fc06fd, 0xf906fefc, 0x04f906f8, 0xfbfef803, 0x05f90404, 0x020401f9, 0xfafefb04, 0xfbfe0801, 0x04fe0608, 0x07fd06fb
+v_and_b32 v13, 3, v0
+v_lshlrev_b32 v13, 3, v13
+v_bfe_i32 v8, v8, v13, 8
+v_cvt_f32_i32 v8, v8
+.endm
+
+.macro gh_ldexp_f32_f16 cc, half
+gh_ldexp_inputs \cc
+v_mov_b32 v10, 0
+v_cvt_f16_f32 v10\half, v8
+.set .Lreg\@, 16
+.irp n,-6,-3,-1,0,1,2,5
+v_ldexp_f32 v[.Lreg\@], v8, \n
+v_ldexp_f16_e64 v[.Lreg\@+7]\half, v10\half, \n
+.set .Lreg\@, .Lreg\@+1
+.endr
+.endm
+
+.macro gh_ldexp_f64 cc
+gh_ldexp_inputs \cc
+v_cvt_f64_f32 v[10:11], v8
+.set .Lreg\@, 16
+.irp n,-6,-3,-1,0,1,2,5
+v_ldexp_f64 v[.Lreg\@:.Lreg\@+1], v[10:11], \n
+.set .Lreg\@, .Lreg\@+2
+.endr
+.endm

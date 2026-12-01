@@ -94,10 +94,6 @@
       "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
     },
     {
-      "name": "fpsan_amdgcn_ldexp_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
       "name": "fpsan_global_load_tr_gfx12_w64_test",
       "supported_targets": ["gfx1201"]
     },
