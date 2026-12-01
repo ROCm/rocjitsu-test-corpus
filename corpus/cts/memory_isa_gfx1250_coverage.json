@@ -12,12 +12,6 @@
   ],
   "tests": [
     {
-      "name": "memory_isa_gfx1250_scalar_test",
-      "source": "gfx1250/memory_isa/scalar_memory_test.cpp",
-      "expected_opcodes": ["s_load_b32", "s_load_b64", "s_load_b96", "s_load_b128", "s_load_b256", "s_load_b512", "s_load_i8", "s_load_u8", "s_load_i16", "s_load_u16", "s_wait_kmcnt"],
-      "expected_disassembly_patterns": ["s_load_b512.*0x48", "s_load_i16.*0x8a"]
-    },
-    {
       "name": "memory_isa_gfx1250_s_buffer_test",
       "source": "gfx1250/memory_isa/s_buffer_memory_test.cpp",
       "expected_opcodes": ["s_buffer_load_b32", "s_buffer_load_b64", "s_buffer_load_b96", "s_buffer_load_b128", "s_buffer_load_b256", "s_buffer_load_b512", "s_buffer_load_i8", "s_buffer_load_u8", "s_buffer_load_i16", "s_buffer_load_u16", "s_wait_kmcnt"],

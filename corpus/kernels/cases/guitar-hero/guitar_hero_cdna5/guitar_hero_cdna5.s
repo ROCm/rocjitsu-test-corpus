@@ -1047,6 +1047,26 @@ gh_corner_exec \arch, \wave_size, -1
 fold_results
 .endm
 
+.macro gh_cts_scalar_input offset, a, b, c, d
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_mov_b32 v11, \d
+global_store_b128 v54, v[8:11], s[22:23] offset:\offset scope:SCOPE_SE
+.endm
+
+.macro gh_cts_scalar_load op, destination, offset, words
+clear_results
+\op \destination, s[22:23], \offset scope:SCOPE_SE
+s_wait_kmcnt 0
+.irp word,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+.if \word < \words
+v_mov_b32 v[16+\word], s[32+\word]
+.endif
+.endr
+fold_results
+.endm
+
 ; OOB_SELECT case from the gfx1250 descriptor-mode CTS. Each wave owns
 ; 64 bytes: index 1 / stride 16 / offset 12 crosses its record at byte 32.
 .macro gh_cts_buffer_oob_select record_bounds
@@ -25147,6 +25167,40 @@ s_lshl_b32 s12, ttmp9, 12
 s_wait_alu 0xfffe
 s_add_u32 s14, s14, s12
 s_addc_u32 s15, s15, 0
+; Each wave owns a 256-byte span for the 160-byte CTS scalar-load input.
+v_readfirstlane_b32 s21, v0
+s_wait_alu 0xf1ff
+s_lshl_b32 s21, s21, 3
+s_add_u32 s22, s14, s21
+s_addc_u32 s23, s15, 0
+s_wait_alu 0xfffe
+v_mov_b32 v54, 0
+set_exec 1
+gh_cts_scalar_input 0, 0x724d2803, 0x06e1bc97, 0x9a75502b, 0x2e09e4bf
+gh_cts_scalar_input 16, 0xc29d7853, 0x56310ce7, 0xeac5a07b, 0x7e59340f
+gh_cts_scalar_input 32, 0x12edc8a3, 0xa6815c37, 0x3a15f0cb, 0xcea9845f
+gh_cts_scalar_input 48, 0x623d18f3, 0xf6d1ac87, 0x8a65401b, 0x1ef9d4af
+gh_cts_scalar_input 64, 0xb28d6843, 0x4621fcd7, 0xdab5906b, 0x6e4924ff
+gh_cts_scalar_input 80, 0x02ddb893, 0x96714c27, 0x2a05e0bb, 0xbe99744f
+gh_cts_scalar_input 96, 0x522d08e3, 0xe6c19c77, 0x7a55300b, 0x0ee9c49f
+gh_cts_scalar_input 112, 0xa27d5833, 0x3611ecc7, 0xcaa5805b, 0x5e3914ef
+gh_cts_scalar_input 128, 0xf2cda883, 0x86613c17, 0x8001fe81, 0xae89cafe
+gh_cts_scalar_input 144, 0x421df8d3, 0xd6b18c67, 0x6a4520fb, 0xfed9b48f
+s_wait_storecnt 0
+set_exec -1
+s_dcache_inv
+s_wait_kmcnt 0
+gh_cts_scalar_load s_load_b32, s32, 0, 1
+gh_cts_scalar_load s_load_b64, s[32:33], 4, 2
+gh_cts_scalar_load s_load_b96, s[32:34], 12, 3
+gh_cts_scalar_load s_load_b128, s[32:35], 24, 4
+gh_cts_scalar_load s_load_b256, s[32:39], 40, 8
+gh_cts_scalar_load s_load_b512, s[32:47], 72, 16
+gh_cts_scalar_load s_load_i8, s32, 136, 1
+gh_cts_scalar_load s_load_u8, s32, 137, 1
+gh_cts_scalar_load s_load_i16, s32, 138, 1
+gh_cts_scalar_load s_load_u16, s32, 140, 1
+
 ; VMEM producers and dependent SMEM loads share SE scope, above the WGP caches.
 v_lshlrev_b32 v53, 6, v0
 v_mov_b32 v8, v1
