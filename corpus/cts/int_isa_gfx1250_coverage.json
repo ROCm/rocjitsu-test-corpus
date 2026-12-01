@@ -19,21 +19,6 @@
       "expected_opcodes": ["v_swmmac_i32_16x16x128_iu8"]
     },
     {
-      "name": "int_isa_gfx1250_ds_permute_test",
-      "source": "general/int_isa/ds_permute_test.cpp",
-      "expected_opcodes": ["ds_bpermute_b32", "ds_bpermute_fi_b32", "ds_permute_b32"]
-    },
-    {
-      "name": "int_isa_gfx1250_ds_swizzle_test",
-      "source": "general/int_isa/ds_swizzle_test.cpp",
-      "expected_opcodes": ["ds_swizzle_b32"]
-    },
-    {
-      "name": "int_isa_gfx1250_dpp_test",
-      "source": "general/int_isa/dpp_test.cpp",
-      "expected_opcodes": ["v_mov_b32_dpp"]
-    },
-    {
       "name": "int_isa_gfx1250_permlane_test",
       "source": "general/int_isa/permlane_test.cpp",
       "expected_opcodes": [

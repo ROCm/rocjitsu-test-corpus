@@ -558,20 +558,6 @@ if(CTS_HAS_RDNA4)
         cts_enable_wave64(${wave64_target})
     endfunction()
 
-    cts_add_rdna4_wave_mode_tests(ds_permute
-        "${CTS_TEST_CASES_DIR}/general/int_isa/ds_permute_test.cpp")
-    # Fetch-invalid semantics require the per-lane source value to remain in a
-    # VGPR across an EXEC-divergent region. At -O0 clang outlines the trait and
-    # reloads that value from scratch only for active lanes, defeating the ISA
-    # condition the test is intended to construct.
-    target_compile_options(int_isa_rdna4_ds_permute_test PRIVATE -O2)
-    target_compile_options(int_isa_rdna4_ds_permute_w64_test PRIVATE -O2)
-    cts_add_rdna4_wave_mode_tests(ds_swizzle
-        "${CTS_TEST_CASES_DIR}/general/int_isa/ds_swizzle_test.cpp")
-    cts_add_rdna4_wave_mode_tests(dpp
-        "${CTS_TEST_CASES_DIR}/general/int_isa/dpp_test.cpp")
-    cts_add_rdna4_wave_mode_tests(permlane
-        "${CTS_TEST_CASES_DIR}/general/int_isa/permlane_test.cpp")
     cts_add_rdna4_wave_mode_tests(reduction
         "${CTS_TEST_CASES_DIR}/general/int_isa/reduction_test.cpp")
 
@@ -660,9 +646,6 @@ if(CTS_HAS_GFX1250)
     endforeach()
 
 
-    # Fetch-invalid semantics require the per-lane source value to remain in a
-    # VGPR across an EXEC-divergent region. See the RDNA4 targets above.
-    target_compile_options(int_isa_gfx1250_ds_permute_test PRIVATE -O2)
     add_custom_target(int_isa_gfx1250_source_coverage_test ALL
         COMMAND "${Python3_EXECUTABLE}"
             "${GFX1250_INT_ISA_COVERAGE_SCRIPT}"

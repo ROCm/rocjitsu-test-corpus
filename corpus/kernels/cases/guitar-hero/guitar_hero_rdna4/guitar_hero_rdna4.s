@@ -2629,6 +2629,67 @@ gh_cts_ballot vcc
 gh_cts_ballot vcc_lo
 .endif
 
+; Use distinguishable lane tags for the CTS cross-lane cases.
+v_mul_lo_u32 v8, 0x21, v3
+v_add_nc_u32 v8, 0x13, v8
+v_or_b32 v8, 0x9e370000, v8
+
+; Rotate gather/scatter, exchange wave halves, and fetch inactive lanes.
+clear_results
+v_add_nc_u32 v9, 1, v3
+v_and_b32 v9, (GUITAR_HERO_WAVE_SIZE-1), v9
+v_lshlrev_b32 v9, 2, v9
+v_xor_b32 v10, (GUITAR_HERO_WAVE_SIZE/2), v3
+v_lshlrev_b32 v10, 2, v10
+ds_bpermute_b32 v16, v9, v8
+ds_permute_b32 v17, v9, v8
+ds_bpermute_fi_b32 v19, v9, v8
+ds_bpermute_b32 v20, v10, v8
+ds_permute_b32 v21, v10, v8
+s_wait_dscnt 0
+; The compiler uses the same gather for wave_shuffle.
+v_mov_b32 v18, v16
+v_mov_b32 v22, 0xc001d00d
+v_mov_b32 v23, 0xc001d00d
+set_exec 0x55555555, 0x55555555
+ds_bpermute_b32 v22, v9, v8
+ds_bpermute_fi_b32 v23, v9, v8
+s_wait_dscnt 0
+set_exec -1
+fold_results
+
+clear_results
+ds_swizzle_b32 v16, v8 offset:0x041f
+ds_swizzle_b32 v17, v8 offset:0x80b1
+s_wait_dscnt 0
+fold_results
+
+; UPDATE_DPP writes enabled rows and retains the old value elsewhere.
+clear_results
+v_not_b32 v17, v8
+v_mov_b32 v16, v8 quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf
+v_mov_b32 v17, v8 quad_perm:[1,0,3,2] row_mask:0x5 bank_mask:0xf
+v_mov_b32 v18, v8 dpp8:[1,0,3,2,5,4,7,6]
+fold_results
+
+; Variable selectors exchange rows and fixed selectors exchange adjacent lanes.
+clear_results
+v_and_b32 v9, 15, v3
+v_xor_b32 v9, 3, v9
+v_mov_b32 v16, 0xdeadbeef
+v_mov_b32 v17, 0xfeedface
+v_mov_b32 v18, 0xdeadbeef
+v_mov_b32 v19, 0xfeedface
+v_permlane16_var_b32 v16, v8, v9
+v_permlanex16_var_b32 v17, v8, v9
+s_mov_b32 s74, 0x67452301
+s_mov_b32 s75, 0xefcdab89
+s_wait_alu 0xfffe
+v_permlane16_b32 v18, v8, s74, s75
+v_permlanex16_b32 v19, v8, s74, s75
+v_permlane64_b32 v20, v8
+fold_results
+
 clear_results
 v_mov_b32 v16, v1
 v_mov_b32 v17, v1 quad_perm:[3,2,1,0]
