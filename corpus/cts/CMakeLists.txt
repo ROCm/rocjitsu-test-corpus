@@ -282,11 +282,6 @@ if(CTS_HAS_CDNA4)
         PRIVATE FPSAN_TEST_FORCE_WAVE_SIZE=64)
 endif()
 
-if(CTS_HAS_CDNA3)
-    fpsan_add_hip_test(fpsan_smfmac_cdna3_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/smfmac_cdna3_test.cpp")
-endif()
-
 if(CTS_HAS_RDNA4)
 
     fpsan_add_hip_test(fpsan_wmma_gfx12_test

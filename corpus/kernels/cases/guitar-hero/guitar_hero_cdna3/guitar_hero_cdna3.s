@@ -51,7 +51,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 22528
+s_mul_i32 s12, s68, 28672
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -229,7 +229,7 @@ v_cvt_f32_i32 v10, v10
 v_sub_u32 v11, 47, v3
 v_cvt_f32_i32 v11, v11
 
-.macro gh_mfma_f32 op, count, a, b
+.macro gh_mfma_accumulators count
 .set .Lmfma_reg\@, 0
 .rept \count
 v_add_u32 v12, 17*.Lmfma_reg\@, v3
@@ -237,6 +237,10 @@ v_sub_u32 v12, v12, 20
 v_cvt_f32_i32 v[72+.Lmfma_reg\@], v12
 .set .Lmfma_reg\@, .Lmfma_reg\@+1
 .endr
+.endm
+
+.macro gh_mfma_f32 op, count, a, b
+gh_mfma_accumulators \count
 \op v[72:71+\count], \a, \b, v[72:71+\count]
 s_nop 8
 .endm
@@ -409,6 +413,86 @@ checkpoint 42
 gh_mfma_f32 v_mfma_f32_32x32x16_bf8_bf8, 16, v[52:53], v[54:55]
 gh_mfma_f32_result 72, 16
 checkpoint 43
+
+; Extend the dense B fragments using the same coordinate inputs.
+v_mov_b32 v32, v42
+v_mov_b32 v33, v43
+v_mov_b32 v36, v46
+v_mov_b32 v37, v47
+.irp pair,0,1
+gh_mfma_pair 4+2*\pair
+v_cvt_pkrtz_f16_f32 v[34+\pair], v10, v11
+v_lshrrev_b32 v10, 16, v10
+v_and_b32 v11, 0xffff0000, v11
+v_or_b32 v[38+\pair], v10, v11
+.endr
+
+v_mov_b32 v56, v50
+v_mov_b32 v57, v51
+v_mov_b32 v68, v54
+v_mov_b32 v69, v55
+.irp word,0,1
+gh_mfma_pair 8+4*\word
+v_cvt_pk_fp8_f32 v[58+\word], v10, v11
+v_cvt_pk_bf8_f32 v[70+\word], v10, v11
+gh_mfma_pair 10+4*\word
+v_cvt_pk_fp8_f32 v[58+\word], v10, v11 op_sel:[0,0,1]
+v_cvt_pk_bf8_f32 v[70+\word], v10, v11 op_sel:[0,0,1]
+.endr
+
+; Metadata nibbles cover every legal selector pair, with lane-dependent
+; rotations so the upper and lower K groups use different pairs.
+v_mov_b32 v7, 0xe9c4e9c4
+v_mov_b32 v8, 0xd8e4d8e4
+v_and_b32 v9, 4, v3
+v_cmp_ne_u32 vcc, 0, v9
+v_cndmask_b32 v7, v7, v8, vcc
+v_and_b32 v9, 3, v3
+v_lshlrev_b32 v9, 2, v9
+v_alignbit_b32 v7, v7, v7, v9
+
+.macro gh_smfmac_f32 op, count, a, b
+gh_mfma_accumulators \count
+\op v[72:71+\count], \a, \b, v7
+s_nop 8
+gh_mfma_f32_result 72, \count
+.endm
+
+gh_smfmac_f32 v_smfmac_f32_16x16x32_f16, 4, v[40:41], v[32:35]
+checkpoint 44
+
+gh_smfmac_f32 v_smfmac_f32_16x16x32_bf16, 4, v[44:45], v[36:39]
+checkpoint 45
+
+gh_smfmac_f32 v_smfmac_f32_32x32x16_f16, 16, v[40:41], v[32:35]
+checkpoint 46
+
+gh_smfmac_f32 v_smfmac_f32_32x32x16_bf16, 16, v[44:45], v[36:39]
+checkpoint 47
+
+gh_smfmac_f32 v_smfmac_f32_16x16x64_fp8_fp8, 4, v[48:49], v[56:59]
+checkpoint 48
+
+gh_smfmac_f32 v_smfmac_f32_16x16x64_fp8_bf8, 4, v[48:49], v[68:71]
+checkpoint 49
+
+gh_smfmac_f32 v_smfmac_f32_16x16x64_bf8_fp8, 4, v[52:53], v[56:59]
+checkpoint 50
+
+gh_smfmac_f32 v_smfmac_f32_16x16x64_bf8_bf8, 4, v[52:53], v[68:71]
+checkpoint 51
+
+gh_smfmac_f32 v_smfmac_f32_32x32x32_fp8_fp8, 16, v[48:49], v[56:59]
+checkpoint 52
+
+gh_smfmac_f32 v_smfmac_f32_32x32x32_fp8_bf8, 16, v[48:49], v[68:71]
+checkpoint 53
+
+gh_smfmac_f32 v_smfmac_f32_32x32x32_bf8_fp8, 16, v[52:53], v[56:59]
+checkpoint 54
+
+gh_smfmac_f32 v_smfmac_f32_32x32x32_bf8_bf8, 16, v[52:53], v[68:71]
+checkpoint 55
 
 s_waitcnt 0
 s_endpgm

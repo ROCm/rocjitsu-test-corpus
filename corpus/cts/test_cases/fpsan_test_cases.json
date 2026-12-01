@@ -2,10 +2,6 @@
   "collection": "fpsan",
   "cases": [
     {
-      "name": "fpsan_smfmac_cdna3_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
       "name": "fpsan_mfma_gfx950_test",
       "supported_targets": ["gfx950"]
     },
