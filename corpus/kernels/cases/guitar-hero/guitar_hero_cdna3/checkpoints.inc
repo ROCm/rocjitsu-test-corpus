@@ -1,0 +1,6 @@
+"math_f32",
+"math_f16",
+"math_f64",
+"mfma_f16",
+"mfma_bf16",
+"mfma_fp8",
