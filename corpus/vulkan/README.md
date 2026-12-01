@@ -1,24 +1,31 @@
-# Vulkan compute and buffer CTS
+# Vulkan compute, texel-buffer, and storage-image CTS
 
 This opt-in `vulkan` suite runs an exact selection from Khronos VK-GL-CTS at
-`93bca01861b0e3ef3c387027a9791e6d065f900c`. It covers RDNA3 (`gfx1100`, W7900)
-and RDNA4 (`gfx1201`, R9700). It is separate from the HIP `cts` suite.
+`93bca01861b0e3ef3c387027a9791e6d065f900c`. It covers RDNA3 (`gfx1100`, W7900),
+RDNA3.5 (`gfx1151`, Radeon 8060S), and RDNA4 (`gfx1201`, R9700). It is separate
+from the HIP `cts` suite.
 
 The checked-in lists come from the compute/buffer qualification accompanying
 ROCm/rocm-systems #11939, #11941 and #11942:
 
 - `compute.txt`: 747 selected buffer compute, subgroup, SPIR-V and memory-model
-  cases that passed on both physical devices.
+  cases that passed on all three physical devices.
 - `texel-buffer.txt`: 2,543 buffer load/store/atomic cases. These use the buffer
   instruction path despite their upstream `dEQP-VK.image.*` names.
+- `compute-extended.txt` and `storage-image.txt`: additional compute and
+  storage-image cases qualified on the physical W7900, Radeon 8060S, and R9700
+  and on their rocjitsu configurations. Use `--case extended` for both lists
+  or `--case storage-image` for the additional image cases.
 - `unsupported-gfx*.txt`: `*` patterns for cases reported as `NotSupported` on the
-  physical target with Mesa RADV 25.2.8 and libdrm 2.4.125 (589 on RDNA3; 565 on
-  RDNA4), expanded only against `compute.txt` and `texel-buffer.txt`. Patterns
-  matching no selected cases are rejected. Unit tests check the count and digest
-  of each expanded set against the original exact hardware baseline.
+  physical target with Mesa RADV 25.2.8 and libdrm 2.4.125. RDNA3 and RDNA3.5
+  have the same 589 unsupported cases. RDNA4 has 565. The adapter expands
+  patterns against `compute.txt` and `texel-buffer.txt` and rejects any pattern
+  with zero matches. Unit tests check the count and digest of each expanded set
+  against the exact hardware baseline.
 - `smoke.txt`: ten representative compute and texel-buffer cases.
 - `stress.txt`: twelve maximum-workgroup/LDS cases for separate timing and
-  optional selection with `--case stress`. `--case ci` selects the other 3,278.
+  optional selection with `--case stress`. `--case ci` selects the other
+  4,814 cases on each target.
 - `excluded-graphics.txt`: four cases from the original 751-case compute
   selection that also initialize images. They are excluded from `compute.txt`
   because image initialization is outside this buffer-only selection. They are
@@ -31,21 +38,27 @@ compute dispatch. With unmodified CTS, these operations use the universal queue;
 RADV 25.2.8 implements them with graphics draws. These are valid CTS operations
 outside this buffer selection. No upstream queue-selection patch is applied.
 
-Graphics, image tiling, sampling and general Vulkan conformance are outside this
-selection. The selection lists contain exact names, so updating CTS cannot
-silently expand the scope. Every selected case is executed, including the known
-unsupported cases.
+Graphics draws, display, and general Vulkan conformance are outside this
+selection. The selection lists contain exact names. Every selected case is
+executed, including the known unsupported cases.
 An unexpected `NotSupported`, missing result, warning, crash or timeout fails.
 Known unsupported results are reported as pytest skips; a newly supported case
 must pass. With the recorded driver, expect:
 
-| Selection | RDNA3 | RDNA4 |
-| --- | --- | --- |
-| CI (3,278 cases) | 2,689 passes / 589 skips | 2,713 passes / 565 skips |
-| Full (3,290 cases) | 2,701 passes / 589 skips | 2,725 passes / 565 skips |
+| Selection | RDNA3 | RDNA3.5 | RDNA4 |
+| --- | --- | --- | --- |
+| CI | 4,225 passes / 589 skips | 4,225 passes / 589 skips | 4,249 passes / 565 skips |
+| Full | 4,237 passes / 589 skips | 4,237 passes / 589 skips | 4,261 passes / 565 skips |
 
-New names in `compute.txt` or `texel-buffer.txt` join `--case ci` unless they
-are also listed in `stress.txt`.
+The expansion adds 199 compute cases, including indirect dispatch and
+subgroups, and 1,337 image cases. The image coverage includes 1,170
+storage-image atomics, 96 size queries, and 71 store, copy, barrier, and
+memory-qualifier cases.
+Every addition must pass. The expanded inventory contains 4,826 cases,
+including the twelve stress cases.
+
+New names in the compute, texel-buffer, or storage-image lists join `--case ci`
+unless they are also listed in `stress.txt`.
 
 ## Build once
 
@@ -118,16 +131,16 @@ python -m pytest tests/test_corpus.py --suite vulkan --target gfx1100 \
 ```
 
 Some distributions name the ICD manifest `radeon_icd.x86_64.json` instead.
-The qualified devices are W7900 (`gfx1100`, PCI ID `0x7448`) and R9700
-(`gfx1201`, PCI ID `0x7551`). Replace `--target gfx1100` and the artifact paths
-with `gfx1201` for the latter. The target checks the result's device identity;
-it does not select a physical GPU. On a multi-GPU host, use Mesa's
+The qualified devices are W7900 (`gfx1100`, PCI ID `0x7448`), Radeon 8060S
+(`gfx1151`, PCI ID `0x1586`), and R9700 (`gfx1201`, PCI ID `0x7551`). Use the
+matching value in `--target` and the artifact paths. To select a physical GPU
+on a multi-GPU host, use Mesa's
 [`DRI_PRIME`](https://docs.mesa3d.org/envvars.html#envvar-DRI_PRIME), for example
 `DRI_PRIME='pci-0000_03_00_0!'` with your GPU's PCI address. The `!` exposes only
 that GPU to Vulkan. The adapter preserves device-selection environment variables.
 
-Use `--case ci` for the 3,278-case selection. Omit `--case smoke` for all
-3,290 cases, or use `--case stress` for the twelve expensive cases. Individual
+Use `--case ci` for the CI selection. Omit `--case smoke` for the full inventory
+for the target, or use `--case stress` for the twelve expensive cases. Individual
 collections and cases also work, such as `--case texel-buffer` or
 `--case dEQP-VK.compute.pipeline.basic.copy_ssbo_bounds`.
 Pytest-xdist's `-n` option controls concurrent case processes; use `-n 0` to run

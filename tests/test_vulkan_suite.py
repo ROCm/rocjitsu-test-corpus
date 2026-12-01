@@ -34,6 +34,11 @@ def qpa(status="Pass", name=NAME, device_id="0x7448"):
             "6630ad4abf9a2e737651fb509c327515f7f1e61a961b0c47a8f98f08263ac34b",
         ),
         (
+            "gfx1151",
+            589,
+            "6630ad4abf9a2e737651fb509c327515f7f1e61a961b0c47a8f98f08263ac34b",
+        ),
+        (
             "gfx1201",
             565,
             "0e3b94b715130f9ccde66b9fce11632fcf4ee8b78bd6b8c7781f111731c84e17",
@@ -42,8 +47,11 @@ def qpa(status="Pass", name=NAME, device_id="0x7448"):
 )
 def test_inventory(target, unsupported_count, unsupported_digest):
     cases = vulkan.discover(TargetSpec(target), list(vulkan.default_config_files()))
-    assert len(cases) == 3290
     assert len({case.id for case in cases}) == len(cases)
+    assert len(cases) == 4826
+    assert sum("ci" in case.selector_names for case in cases) == 4814
+    cases = [case for case in cases if "extended" not in case.selector_names]
+    assert len(cases) == 3290
     assert (
         sum(case.metadata["allow_not_supported"] for case in cases) == unsupported_count
     )
@@ -69,6 +77,40 @@ def test_inventory(target, unsupported_count, unsupported_digest):
     excluded = set(vulkan.read_cases(vulkan.CORPUS_ROOT / "excluded-graphics.txt"))
     assert len(excluded) == 4
     assert excluded.isdisjoint(names)
+
+
+@pytest.mark.parametrize(
+    "collection,count,digest",
+    [
+        (
+            "compute",
+            199,
+            "51b606569a7331452f92c80d3ca1be65474bbc56f1dd59b08977dd47bb6a3f56",
+        ),
+        (
+            "storage-image",
+            1337,
+            "1459d5ea50f7bda92e7b3d487dcde21b0b7ada784706cecbd4341cc2bc54b443",
+        ),
+    ],
+)
+@pytest.mark.parametrize("target", vulkan.TARGET_DEVICES)
+def test_extended_inventory(target, collection, count, digest):
+    cases = vulkan.discover(TargetSpec(target), list(vulkan.default_config_files()))
+    additional = [
+        case
+        for case in cases
+        if case.collection == collection and "extended" in case.selector_names
+    ]
+    assert len(additional) == count
+    assert all("ci" in case.selector_names for case in additional)
+    assert all(
+        ("gfx1151-extra" in case.selector_names) == (target == "gfx1151")
+        for case in additional
+    )
+    assert not any(case.metadata["allow_not_supported"] for case in additional)
+    names = "\n".join(sorted(case.metadata["name"] for case in additional)) + "\n"
+    assert hashlib.sha256(names.encode()).hexdigest() == digest
 
 
 def test_unsupported_patterns_are_scoped_to_inventory(tmp_path):
@@ -97,12 +139,15 @@ def test_compute_only_collection_keeps_full_unsupported_inventory():
 
 
 def test_unsupported_target_fails_collection():
-    with pytest.raises(ValueError, match="gfx1100 and gfx1201"):
+    with pytest.raises(
+        ValueError, match="Vulkan CTS supports only gfx1100, gfx1151, gfx1201"
+    ):
         vulkan.discover(TargetSpec("gfx1250"), [])
 
 
 @pytest.mark.parametrize(
-    "target,device_id", [("gfx1100", "0x7448"), ("gfx1201", "0x7551")]
+    "target,device_id",
+    [("gfx1100", "0x7448"), ("gfx1151", "0x1586"), ("gfx1201", "0x7551")],
 )
 def test_expected_results(target, device_id):
     assert vulkan.check_result(qpa(device_id=device_id), NAME, target, False) == "Pass"

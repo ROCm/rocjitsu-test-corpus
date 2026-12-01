@@ -1,4 +1,4 @@
-"""Pinned Vulkan CTS compute/buffer cases; one isolated process per case."""
+"""Pinned Vulkan CTS compute, texel-buffer and storage-image cases."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from support.define_contracts import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORPUS_ROOT = REPO_ROOT / "corpus" / "vulkan"
 CTS_REVISION = (CORPUS_ROOT / "revision.txt").read_text(encoding="utf-8").strip()
-TARGET_DEVICES = {"gfx1100": 0x7448, "gfx1201": 0x7551}
+TARGET_DEVICES = {"gfx1100": 0x7448, "gfx1151": 0x1586, "gfx1201": 0x7551}
 
 
 def default_config_files() -> tuple[Path, ...]:
@@ -68,22 +68,31 @@ def read_unsupported(path: Path, inventory: set[str]) -> set[str]:
 
 def discover(target: TargetSpec, target_configs: list[Path]) -> list[CorpusCase]:
     if target.target not in TARGET_DEVICES:
-        raise ValueError("Vulkan CTS supports gfx1100 and gfx1201 only")
-    inventory = {name for path in default_config_files() for name in read_cases(path)}
+        raise ValueError(f"Vulkan CTS supports only {', '.join(TARGET_DEVICES)}")
+    common = default_config_files()
+    inventory = {name for path in common for name in read_cases(path)}
     unsupported = read_unsupported(
         CORPUS_ROOT / f"unsupported-{target.target}.txt", inventory
     )
+    additional = {}
+    if tuple(target_configs) == common:
+        additional = {
+            CORPUS_ROOT / "compute-extended.txt": "compute",
+            CORPUS_ROOT / "storage-image.txt": "storage-image",
+        }
     smoke = set(read_cases(CORPUS_ROOT / "smoke.txt"))
     stress = set(read_cases(CORPUS_ROOT / "stress.txt"))
+    extra_selectors = ("extended", "gfx1151-extra") if target.target == "gfx1151" else ("extended",)
     cases = []
-    for path in target_configs:
+    for path in (*target_configs, *additional):
+        collection = additional.get(path, path.stem)
         for name in read_cases(path):
             cases.append(
                 CorpusCase(
                     id=f"vulkan.{target.target}.{name}",
                     suite="vulkan",
                     target=target.target,
-                    collection=path.stem,
+                    collection=collection,
                     backend="radv",
                     path=path,
                     build={"system": "prebuilt", "revision": CTS_REVISION},
@@ -91,9 +100,10 @@ def discover(target: TargetSpec, target_configs: list[Path]) -> list[CorpusCase]
                     metadata={"name": name, "allow_not_supported": name in unsupported},
                     selector_names=(
                         name,
-                        path.stem,
+                        collection,
                         "stress" if name in stress else "ci",
                         *(("smoke",) if name in smoke else ()),
+                        *(extra_selectors if path in additional else ()),
                     ),
                 )
             )
