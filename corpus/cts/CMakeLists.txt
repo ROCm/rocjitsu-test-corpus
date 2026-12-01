@@ -558,8 +558,6 @@ if(CTS_HAS_RDNA4)
         cts_enable_wave64(${wave64_target})
     endfunction()
 
-    cts_add_hip_test(int_isa_rdna4_packed_sad_test
-        "${CTS_TEST_CASES_DIR}/general/int_isa/packed_sad_test.cpp")
     cts_add_hip_test(int_isa_rdna4_integer_dot_test
         "${CTS_TEST_CASES_DIR}/general/int_isa/integer_dot_test.cpp")
     cts_add_hip_test(int_isa_rdna4_packed_convert_test

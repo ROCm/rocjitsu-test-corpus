@@ -1657,6 +1657,31 @@ v_xor_b32 v17, v16, v1
 fold_results
 .endm
 
+; Fold both words of each packed result and all four MQSAD accumulators.
+.macro gh_cts_packed_sad a,b,acc,qalo,qahi,qb,qclo,qchi,mc0,mc1,mc2,mc3
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \acc
+v_sad_u8 v16, v8, v9, v10
+v_sad_hi_u8 v17, v8, v9, v10
+v_sad_u16 v18, v8, v9, v10
+v_msad_u8 v19, v8, v9, v10
+v_mov_b32 v8, \qalo
+v_mov_b32 v9, \qahi
+v_mov_b32 v10, \qb
+v_mov_b32 v12, \qclo
+v_mov_b32 v13, \qchi
+v_qsad_pk_u16_u8 v[20:21], v[8:9], v10, v[12:13]
+v_mqsad_pk_u16_u8 v[22:23], v[8:9], v10, v[12:13]
+v_mov_b32 v12, \mc0
+v_mov_b32 v13, \mc1
+v_mov_b32 v14, \mc2
+v_mov_b32 v15, \mc3
+v_mqsad_u32_u8 v[24:27], v[8:9], v10, v[12:15]
+fold_results
+.endm
+
 .macro gh_cts_bit_permute a, b, c
 clear_results
 v_mov_b32 v8, \a
@@ -1787,6 +1812,15 @@ gh_cts_bit_permute 0xdeadbeef, 0x12345678, 5
 gh_cts_bit_permute 0x00000000, 0xffffffff, 31
 gh_cts_bit_permute 0xf0e1d2c3, 0xb4a59687, 7
 gh_cts_bit_permute 0x13579bdf, 0x2468ace0, 0x04050607
+
+gh_cts_packed_sad 0x00010203, 0x03020100, 0x00000007, 0x03020100, 0x07060504, 0x03020100, 0x00020001, 0x00040003, 0x0000000b, 0x0000000d, 0x00000011, 0x00000013
+gh_cts_packed_sad 0xff00aa55, 0x0010aa00, 0xfffffff0, 0x44332211, 0x88776655, 0x00004422, 0xf00f0001, 0xfffefffd, 0xffffff00, 0xffffff10, 0xffffff20, 0xffffff30
+gh_cts_packed_sad 0x12345678, 0x87654321, 0x00001000, 0x01010101, 0x01010101, 0x01000100, 0x30004000, 0x10002000, 0x00000000, 0x00000001, 0x00000002, 0x00000003
+gh_cts_packed_sad 0x7fff8000, 0x80007fff, 0x80000000, 0xdd22cc33, 0xff00ee11, 0x11220033, 0x00020003, 0x00000001, 0x80000000, 0x7fffffff, 0x12345678, 0x9abcdef0
+gh_cts_packed_sad 0x0f0e0d0c, 0x01020304, 0x55aa55aa, 0x40506070, 0x00102030, 0x10203040, 0x0000ffff, 0xaaaa5555, 0x00000005, 0x00000008, 0x0000000d, 0x00000015
+gh_cts_packed_sad 0x0000ffff, 0xffff0000, 0x00000000, 0x76543210, 0xfedcba98, 0x08060402, 0x00020003, 0x7fff8001, 0xffff0001, 0x0000ffff, 0x13579bdf, 0x2468ace0
+gh_cts_packed_sad 0x11223344, 0x00003300, 0x00001234, 0x89abcdef, 0x01234567, 0x00ff0080, 0x00330044, 0x00110022, 0x00000101, 0x00000202, 0x00000303, 0x00000404
+gh_cts_packed_sad 0xffffffff, 0x01010101, 0x00000001, 0x4b5a6978, 0x0f1e2d3c, 0x00000000, 0x11112222, 0xffffeeee, 0x00000000, 0x00010000, 0x00020000, 0x00030000
 checkpoint 0
 
 

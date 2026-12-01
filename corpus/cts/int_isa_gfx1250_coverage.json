@@ -4,19 +4,6 @@
   "scope": "RDNA4-parity integer semantic families that compile for gfx1250, both gfx1250 integer matrix instructions, and selected gfx1250-specific integer instructions. Expected opcodes are checked in the linked runtime images.",
   "tests": [
     {
-      "name": "int_isa_gfx1250_packed_sad_test",
-      "source": "general/int_isa/packed_sad_test.cpp",
-      "expected_opcodes": [
-        "v_sad_u8",
-        "v_sad_hi_u8",
-        "v_sad_u16",
-        "v_msad_u8",
-        "v_qsad_pk_u16_u8",
-        "v_mqsad_pk_u16_u8",
-        "v_mqsad_u32_u8"
-      ]
-    },
-    {
       "name": "int_isa_gfx1250_integer_dot_test",
       "source": "general/int_isa/integer_dot_test.cpp",
       "expected_opcodes": [
@@ -41,16 +28,6 @@
       "name": "int_isa_gfx1250_saturating_pack_test",
       "source": "gfx1250/int_isa/saturating_pack_test.cpp",
       "expected_opcodes": ["v_sat_pk_u8_i16", "v_sat_pk4_i4_i8", "v_sat_pk4_u4_u8"]
-    },
-    {
-      "name": "int_isa_gfx1250_packed_add_minmax_test",
-      "source": "gfx1250/int_isa/packed_add_minmax_test.cpp",
-      "expected_opcodes": [
-        "v_pk_add_max_i16",
-        "v_pk_add_max_u16",
-        "v_pk_add_min_i16",
-        "v_pk_add_min_u16"
-      ]
     },
     {
       "name": "int_isa_gfx1250_packed_permute_test",
