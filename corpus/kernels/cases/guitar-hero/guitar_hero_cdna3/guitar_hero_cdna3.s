@@ -51,7 +51,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 8192
+s_mul_i32 s12, s68, 12288
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -217,6 +217,69 @@ v_mfma_f64_4x4x4_4b_f64 v[18:19], v[40:41], v[42:43], v[32:33] neg:[1,0,1]
 s_nop 8
 checkpoint 15
 
+; Vary every source lane and accumulator register to expose layout changes.
+; The values remain exactly representable in FP32 and XF32.
+v_add_u32 v8, 1, v3
+v_cvt_f32_u32 v8, v8
+v_sub_u32 v9, v3, 17
+v_cvt_f32_i32 v9, v9
+v_xor_b32 v10, 0x15, v3
+v_sub_u32 v10, v10, 29
+v_cvt_f32_i32 v10, v10
+v_sub_u32 v11, 47, v3
+v_cvt_f32_i32 v11, v11
+
+.macro gh_mfma_f32 op, count, a, b
+.set .Lmfma_reg\@, 0
+.rept \count
+v_add_u32 v12, 17*.Lmfma_reg\@, v3
+v_sub_u32 v12, v12, 20
+v_cvt_f32_i32 v[72+.Lmfma_reg\@], v12
+.set .Lmfma_reg\@, .Lmfma_reg\@+1
+.endr
+\op v[72:71+\count], \a, \b, v[72:71+\count]
+s_nop 8
+.endm
+
+.macro gh_mfma_f32_result src, count
+clear_results
+.set .Lmfma_reg\@, 0
+.rept \count
+v_mov_b32 v[16+.Lmfma_reg\@], v[\src+.Lmfma_reg\@]
+.set .Lmfma_reg\@, .Lmfma_reg\@+1
+.endr
+.endm
+
+gh_mfma_f32 v_mfma_f32_4x4x1_16b_f32, 4, v8, v10
+gh_mfma_f32_result 72, 4
+checkpoint 16
+
+gh_mfma_f32 v_mfma_f32_16x16x1_4b_f32, 16, v8, v10
+gh_mfma_f32_result 72, 16
+checkpoint 17
+
+gh_mfma_f32 v_mfma_f32_16x16x4_f32, 4, v8, v10
+gh_mfma_f32_result 72, 4
+checkpoint 18
+
+gh_mfma_f32 v_mfma_f32_32x32x1_2b_f32, 32, v8, v10
+gh_mfma_f32_result 72, 16
+checkpoint 19
+gh_mfma_f32_result 88, 16
+checkpoint 20
+
+gh_mfma_f32 v_mfma_f32_32x32x2_f32, 16, v8, v10
+gh_mfma_f32_result 72, 16
+checkpoint 21
+
+gh_mfma_f32 v_mfma_f32_16x16x8_xf32, 4, v[8:9], v[10:11]
+gh_mfma_f32_result 72, 4
+checkpoint 22
+
+gh_mfma_f32 v_mfma_f32_32x32x4_xf32, 16, v[8:9], v[10:11]
+gh_mfma_f32_result 72, 16
+checkpoint 23
+
 s_waitcnt 0
 s_endpgm
 .Lend:
@@ -231,8 +294,8 @@ s_endpgm
   .amdhsa_user_sgpr_kernarg_segment_ptr 1
   .amdhsa_system_sgpr_workgroup_id_x 1
   .amdhsa_system_vgpr_workitem_id 0
-  .amdhsa_next_free_vgpr 72
-  .amdhsa_accum_offset 68
+  .amdhsa_next_free_vgpr 108
+  .amdhsa_accum_offset 104
   .amdhsa_next_free_sgpr 80
   .amdhsa_reserve_vcc 1
   .amdhsa_ieee_mode 1
@@ -255,7 +318,7 @@ amdhsa.kernels:
     .private_segment_fixed_size: 0
     .wavefront_size: 64
     .sgpr_count: 80
-    .vgpr_count: 68
+    .vgpr_count: 104
     .agpr_count: 4
     .max_flat_workgroup_size: 64
     .reqd_workgroup_size: [64, 1, 1]

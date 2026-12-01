@@ -311,14 +311,6 @@ if(CTS_HAS_CDNA3)
         "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_fp8_32x32x16_fp8_test.cpp")
     fpsan_add_hip_test(fpsan_mfma_cdna3_fp8_32x32x16_bf8_test
         "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_fp8_32x32x16_bf8_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_xf32_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_xf32_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_f32_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_f32_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_f32_32x32_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_f32_32x32_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_f32_4x4_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_f32_4x4_test.cpp")
     fpsan_add_hip_test(fpsan_smfmac_cdna3_test
         "${CTS_TEST_CASES_DIR}/cdna3/fpsan/smfmac_cdna3_test.cpp")
 endif()

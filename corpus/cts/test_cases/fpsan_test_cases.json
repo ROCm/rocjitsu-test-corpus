@@ -262,22 +262,6 @@
       "supported_targets": ["gfx942"]
     },
     {
-      "name": "fpsan_mfma_cdna3_xf32_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_f32_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_f32_32x32_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_f32_4x4_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
       "name": "fpsan_mfma_gfx950_scaled_test",
       "supported_targets": ["gfx950"]
     },

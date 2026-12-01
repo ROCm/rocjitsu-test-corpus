@@ -20,7 +20,7 @@ completed. Identical incorrect results across all groups are not detected.
 | [guitar_hero_wave64](guitar_hero_rdna4/guitar_hero_wave64/) | gfx1201 | 64 | 659 |
 | [guitar_hero_rdna3](guitar_hero_rdna3/) | gfx1100 | 32 | 650 |
 | [guitar_hero_rdna3_wave64](guitar_hero_rdna3_wave64/) | gfx1100 | 64 | 1 |
-| [guitar_hero_cdna3](guitar_hero_cdna3/) | gfx942 | 64 | 16 |
+| [guitar_hero_cdna3](guitar_hero_cdna3/) | gfx942 | 64 | 24 |
 | [guitar_hero_cdna4](guitar_hero_cdna4/) | gfx950 | 64 | 1242 |
 | [guitar_hero_cdna5](guitar_hero_cdna5/) | gfx1250 | 32 | 821 |
 
