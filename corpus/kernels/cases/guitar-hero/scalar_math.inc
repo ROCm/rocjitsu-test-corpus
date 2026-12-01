@@ -241,3 +241,37 @@ v_cvt_f32_u32 v9, v9
 v_cmp_eq_f32 \cc, v8, v9
 v_cndmask_b32 v20, 0, 1, \cc
 .endm
+
+; Native F32 add/min/max use exact small integer inputs from CTS.
+.macro gh_float_reduce cc, arch, lanes
+gh_quarter_inputs v8, \cc, 0xf81c14ec, 0xf81ce8f4, 0xf80c18f0, 0xe41cfce4, 0xe800f408, 0xf404f41c, 0xf0e810fc, 0x0814100c
+.if \lanes == 64
+gh_quarter_inputs v9, \cc, 0x0cfc04f4, 0xf0000418, 0xe4f8fc08, 0xf4e4fcec, 0x0418ec00, 0xfc14fcf8, 0x10f4ece8, 0x18e8fcf4
+v_cmp_ge_u32 \cc, v3, 32
+v_cndmask_b32 v8, v8, v9, \cc
+.endif
+v_mov_b32 v9, v8
+v_mov_b32 v10, v8
+.set .Ldistance\@, 1
+.rept 5+(\lanes/64)
+v_xor_b32 v12, .Ldistance\@, v3
+v_lshlrev_b32 v12, 2, v12
+ds_bpermute_b32 v13, v12, v8
+ds_bpermute_b32 v14, v12, v9
+ds_bpermute_b32 v15, v12, v10
+.if \arch >= 1201
+s_wait_dscnt 0
+v_min_num_f32 v9, v9, v14
+v_max_num_f32 v10, v10, v15
+.else
+s_waitcnt lgkmcnt(0)
+v_min_f32 v9, v9, v14
+v_max_f32 v10, v10, v15
+.endif
+v_add_f32 v8, v8, v13
+.set .Ldistance\@, 2*.Ldistance\@
+.endr
+v_mov_b32 v16, v8
+v_mov_b32 v17, v9
+v_mov_b32 v18, v10
+.endm

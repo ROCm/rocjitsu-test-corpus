@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 408576
+s_mul_i32 s12, ttmp9, 409088
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63529,6 +63529,10 @@ checkpoint 796
 clear_results
 gh_classify vcc_lo, 1250, 32, .l
 checkpoint 797
+
+clear_results
+gh_float_reduce vcc_lo, 1250, 32
+checkpoint 798
 
 .Lfinish:
 s_wait_storecnt 0

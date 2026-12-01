@@ -797,3 +797,4 @@
 "cts_stochastic_byte_pack",
 "cts_stochastic_half_pack",
 "cts_classify",
+"cts_f32_wave_reduce",

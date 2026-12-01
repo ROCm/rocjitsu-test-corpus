@@ -2,7 +2,6 @@
   "iree": [],
   "cts": [
     "fpsan_xlane_test",
-    "fpsan_wave_test",
     "fpsan_wmma_gfx12_w64_test",
     "fpsan_swmmac_gfx12_w64_test",
     "fpsan_xlane_gfx12_w64_test"
