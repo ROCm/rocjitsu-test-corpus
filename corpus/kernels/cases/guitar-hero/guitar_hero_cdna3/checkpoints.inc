@@ -12,3 +12,5 @@
 "cts_ldexp_f64",
 "cts_classify",
 "cts_f32_wave_reduce",
+"cts_mfma_f64_16x16",
+"cts_mfma_f64_4x4",

@@ -278,14 +278,6 @@
       "supported_targets": ["gfx942"]
     },
     {
-      "name": "fpsan_mfma_cdna3_f64_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_f64_4x4_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
       "name": "fpsan_mfma_gfx950_scaled_test",
       "supported_targets": ["gfx950"]
     },

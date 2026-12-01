@@ -51,7 +51,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 7168
+s_mul_i32 s12, s68, 8192
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -182,6 +182,40 @@ checkpoint 12
 clear_results
 gh_float_reduce vcc, 942, 64
 checkpoint 13
+
+; Each packed byte is one lane's exact integer MFMA operand.
+.macro gh_mfma_f64_operand dst, table:vararg
+gh_input_word v8, vcc, v12, \table
+v_bfe_i32 v8, v8, v13, 8
+v_cvt_f64_i32 \dst, v8
+.endm
+
+v_lshrrev_b32 v12, 2, v3
+v_and_b32 v13, 3, v3
+v_lshlrev_b32 v13, 3, v13
+
+; Original seeded inputs and both NEG settings for the 16x16 MFMA.
+clear_results
+gh_mfma_f64_operand v[40:41], 0x01fdfffe, 0xff03fe03, 0x03fdfdfe, 0x01fefd01, 0xfd0103fd, 0x03fd0000, 0xfeff03ff, 0x010102ff, 0x0303fffe, 0x01fffffe, 0x00fffffe, 0xfefdfffe, 0xfd0002fe, 0xfd03ff02, 0xfd010003, 0x02fd0001
+gh_mfma_f64_operand v[42:43], 0x0000fe00, 0x00fe01ff, 0xffff0202, 0x0101fe02, 0xfe020101, 0x010001ff, 0x020202fe, 0xff00fe02, 0x02feff00, 0xfe0102ff, 0x01fffe00, 0x01ff00ff, 0x02ff0100, 0xfe010200, 0x0100fe02, 0xfefe0201
+gh_mfma_f64_operand v[32:33], 0x01040001, 0x0103ff00, 0xfffdfe04, 0xfc0004ff, 0x04fdff04, 0x03fffcfd, 0xfffcfcfc, 0xfe020201, 0x0102ff04, 0xfe04fe03, 0x0401ff04, 0x04040004, 0xfcfd0002, 0x00fc0003, 0x00fe00fe, 0x01fd0401
+gh_mfma_f64_operand v[34:35], 0xfdfc0301, 0xfc00fdfc, 0x02fe0202, 0x03fc0200, 0x0201fc04, 0x030201fe, 0x04fd03fc, 0x010201fd, 0x0300fd02, 0x040401fe, 0x00030003, 0xfc010300, 0x03040404, 0x03fd0302, 0xfc04fd02, 0x0002fdfd
+gh_mfma_f64_operand v[36:37], 0xfe04fc01, 0xfefc0104, 0x02040104, 0xfd030304, 0xfd04fcfe, 0xfefefd02, 0xfe02fc04, 0xfc0103fd, 0xff000004, 0x040102fc, 0x04fc01fd, 0x01010202, 0xfd0004fd, 0x04fffcff, 0x04fefc03, 0x04fffdfc
+gh_mfma_f64_operand v[38:39], 0xfc020302, 0x02fefd03, 0xfcff01fc, 0xfe01fc04, 0x040304fd, 0x010103fe, 0xfefffc03, 0xfcffff00, 0xff000204, 0xff02fe02, 0xff02feff, 0xfdfcfcff, 0x03030403, 0x00fc01ff, 0x0203fffc, 0x03ff01fe
+v_mfma_f64_16x16x4_f64 v[16:23], v[40:41], v[42:43], v[32:39]
+v_mfma_f64_16x16x4_f64 v[24:31], v[40:41], v[42:43], v[32:39] neg:[1,0,1]
+s_nop 8
+checkpoint 14
+
+; Original seeded inputs and both NEG settings for the 4x4 MFMA.
+clear_results
+gh_mfma_f64_operand v[40:41], 0x01fdfffe, 0xff03fe03, 0x03fdfdfe, 0x01fefd01, 0xfd0103fd, 0x03fd0000, 0xfeff03ff, 0x010102ff, 0x0303fffe, 0x01fffffe, 0x00fffffe, 0xfefdfffe, 0xfd0002fe, 0xfd03ff02, 0xfd010003, 0x02fd0001
+gh_mfma_f64_operand v[42:43], 0x0000fe00, 0xfe020101, 0x02feff00, 0x02ff0100, 0x00fe01ff, 0x010001ff, 0xfe0102ff, 0xfe010200, 0xffff0202, 0x020202fe, 0x01fffe00, 0x0100fe02, 0x0101fe02, 0xff00fe02, 0x01ff00ff, 0xfefe0201
+gh_mfma_f64_operand v[32:33], 0x01040001, 0x04fdff04, 0x0102ff04, 0xfcfd0002, 0x0103ff00, 0x03fffcfd, 0xfe04fe03, 0x00fc0003, 0xfffdfe04, 0xfffcfcfc, 0x0401ff04, 0x00fe00fe, 0xfc0004ff, 0xfe020201, 0x04040004, 0x01fd0401
+v_mfma_f64_4x4x4_4b_f64 v[16:17], v[40:41], v[42:43], v[32:33]
+v_mfma_f64_4x4x4_4b_f64 v[18:19], v[40:41], v[42:43], v[32:33] neg:[1,0,1]
+s_nop 8
+checkpoint 15
 
 s_waitcnt 0
 s_endpgm
