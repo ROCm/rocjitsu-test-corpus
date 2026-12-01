@@ -39,8 +39,6 @@ jobs:
       env:
         DEBIAN_FRONTEND: noninteractive
     env:
-      # Published simulator revision with the external system CTS build hook.
-      SYSTEMS_REF: 52db746fa7451033459ba1af68d5283baab8fa8a
       ROCM_SDK_VERSION: 10.1.0a20260812
     defaults:
       run:
@@ -61,7 +59,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           repository: ROCm/rocm-systems
-          ref: ${{ env.SYSTEMS_REF }}
+          ref: develop
           path: rocm-systems
           persist-credentials: false
           sparse-checkout: |
