@@ -18,7 +18,6 @@
     {"name": "int_isa_rdna4_swmmac_i32_16x16x64_iu4_test", "supported_targets": ["gfx1201"]},
     {"name": "int_isa_rdna4_swmmac_i32_16x16x64_iu4_w64_test", "supported_targets": ["gfx1201"]},
 
-    {"name": "int_isa_gfx1250_relative_move_test", "supported_targets": ["gfx1250"]},
     {"name": "int_isa_gfx1250_wmma_i32_16x16x64_iu8_test", "supported_targets": ["gfx1250"]},
     {"name": "int_isa_gfx1250_swmmac_i32_16x16x128_iu8_test", "supported_targets": ["gfx1250"]},
 

@@ -1720,6 +1720,80 @@ gh_cts_packed_add_minmax 0x80008000, 0xfffffffe, 0x80017fff
 gh_cts_packed_add_minmax 0xffffffff, 0x00010001, 0x1234abcd
 gh_cts_packed_add_minmax 0x7fff0000, 0x7fff0001, 0x4000ffff
 gh_cts_packed_add_minmax 0x0000ffff, 0xffff0001, 0x80007fff
+
+; Relative moves cover zero, split, and out-of-range offsets. Keep v0's
+; special source fallback visible, then restore the work-item index.
+clear_results
+v_mul_lo_u32 v8, 0x101, v3
+v_add_nc_u32 v8, 0x35, v8
+s_mov_b32 s74, m0
+v_mov_b32 v41, 0
+v_or_b32 v42, 0x11000000, v8
+s_mov_b32 m0, 1
+s_wait_alu 0xfffe
+v_movrelsd_b32 v40, v41
+v_mov_b32 v16, v41
+
+v_mov_b32 v42, 0
+v_or_b32 v44, 0x22000000, v8
+s_mov_b32 m0, 0x20001
+s_wait_alu 0xfffe
+v_movrelsd_2_b32 v40, v43
+v_mov_b32 v17, v42
+v_or_b32 v42, 0x33000000, v8
+v_or_b32 v44, 0x44000000, v8
+v_swaprel_b32 v40, v43
+v_mov_b32 v18, v42
+v_mov_b32 v19, v44
+
+v_mov_b32 v40, 0
+v_or_b32 v41, 0x55000000, v8
+s_mov_b32 m0, 0
+s_wait_alu 0xfffe
+v_movrelsd_b32 v40, v41
+v_mov_b32 v20, v40
+
+v_mov_b32 v15, v0
+v_or_b32 v0, 0x66000000, v8
+v_or_b32 v41, 0x77000000, v8
+v_or_b32 v42, 0x88000000, v8
+s_mov_b32 m0, 0x3ff
+s_wait_alu 0xfffe
+v_movrelsd_2_b32 v42, v41
+v_mov_b32 v21, v42
+v_mov_b32 v0, v15
+
+v_or_b32 v41, 0x88000000, v8
+v_or_b32 v42, 0x99000000, v8
+s_mov_b32 m0, 0x3ff0000
+s_wait_alu 0xfffe
+v_movrelsd_2_b32 v41, v42
+v_mov_b32 v22, v41
+
+v_or_b32 v41, 0xaa000000, v8
+v_or_b32 v42, 0xbb000000, v8
+s_mov_b32 m0, 0x3ff
+s_wait_alu 0xfffe
+v_swaprel_b32 v41, v42
+v_mov_b32 v23, v41
+v_mov_b32 v24, v42
+
+v_or_b32 v41, 0xcc000000, v8
+v_or_b32 v42, 0xdd000000, v8
+s_mov_b32 m0, 0x400
+s_wait_alu 0xfffe
+v_movrelsd_b32 v41, v42
+v_mov_b32 v25, v41
+
+v_or_b32 v41, 0xee000000, v8
+v_or_b32 v42, 0xff000000, v8
+s_mov_b32 m0, 0x3ff0000
+s_wait_alu 0xfffe
+v_swaprel_b32 v41, v42
+v_mov_b32 v26, v41
+v_mov_b32 v27, v42
+s_mov_b32 m0, s74
+fold_results
 checkpoint 0
 
 
