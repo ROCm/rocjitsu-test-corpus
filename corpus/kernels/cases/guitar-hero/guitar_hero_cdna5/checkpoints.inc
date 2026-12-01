@@ -794,3 +794,5 @@
 "cts_e5m3_bytes_64",
 "cts_e5m3_bytes_128",
 "cts_e5m3_bytes_192",
+"cts_stochastic_byte_pack",
+"cts_stochastic_half_pack",

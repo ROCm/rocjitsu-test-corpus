@@ -138,14 +138,6 @@
       "supported_targets": ["gfx1250"]
     },
     {
-      "name": "fpsan_cvt_sr_pack_gfx1250_test",
-      "supported_targets": ["gfx1250"]
-    },
-    {
-      "name": "fpsan_cvt_sr_pk_f16_gfx1250_test",
-      "supported_targets": ["gfx1250"]
-    },
-    {
       "name": "fpsan_wmma_16x16x4_gfx1250_test",
       "supported_targets": ["gfx1250"]
     },

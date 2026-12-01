@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 407040
+s_mul_i32 s12, ttmp9, 408064
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63464,6 +63464,67 @@ gh_e5m3 128
 checkpoint 793
 gh_e5m3 192
 checkpoint 794
+
+; Each byte receives the original seed, updating the same destination word.
+.macro gh_sr_byte_chain op, dst, a, b, c, d, half
+v_mov_b32 \dst, 0
+v_mov_b32 v8, \a
+v_mov_b32 v9, 0x111
+\op \dst, v8\half, v9 byte_sel:0
+v_mov_b32 v8, \b
+v_mov_b32 v9, 0x222
+\op \dst, v8\half, v9 byte_sel:1
+v_mov_b32 v8, \c
+v_mov_b32 v9, 0x333
+\op \dst, v8\half, v9 byte_sel:2
+v_mov_b32 v8, \d
+v_mov_b32 v9, 0x444
+\op \dst, v8\half, v9 byte_sel:3
+.endm
+
+clear_results
+gh_sr_byte_chain v_cvt_sr_fp8_f32, v16, 1.0, -2.0, 0.5, 3.0
+gh_sr_byte_chain v_cvt_sr_bf8_f32, v17, 1.0, -2.0, 0.5, 3.0
+gh_sr_byte_chain v_cvt_sr_fp8_f16, v18, 0x3c00, 0xc000, 0x3800, 0x4200, .l
+gh_sr_byte_chain v_cvt_sr_bf8_f16, v19, 0x3c00, 0xc000, 0x3800, 0x4200, .l
+v_mov_b32 v20, 0xaabbccdd
+v_mov_b32 v8, 3.0
+v_mov_b32 v9, 0x9999
+v_cvt_sr_fp8_f32 v20, v8, v9 byte_sel:2
+checkpoint 795
+
+; These eight input pairs are exactly representable in both destination
+; formats. The midpoint seed sweep is covered by decoded unit tests.
+.macro gh_sr_half_pair lane, a, b
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_cmp_eq_u32 vcc_lo, \lane, v12
+v_cndmask_b32 v10, v10, v8, vcc_lo
+v_cndmask_b32 v11, v11, v9, vcc_lo
+.endm
+
+clear_results
+v_and_b32 v12, 7, v3
+v_mov_b32 v10, 0
+v_mov_b32 v11, 0
+gh_sr_half_pair 0, 0.0, 1.0
+gh_sr_half_pair 1, 1.0, -1.0
+gh_sr_half_pair 2, -2.0, 2.0
+gh_sr_half_pair 3, 0.5, -0.5
+gh_sr_half_pair 4, 3.0, 4.0
+gh_sr_half_pair 5, -0.25, 0.125
+gh_sr_half_pair 6, 16.0, -8.0
+gh_sr_half_pair 7, -1.5, 6.0
+v_mul_lo_u32 v13, 0x9e3779b9, v12
+v_add_nc_u32 v13, 0x80000000, v13
+v_add_nc_u32 v14, 0xabcd, v12
+v_cvt_sr_pk_f16_f32 v16, v10, v11, v13
+v_cvt_sr_pk_bf16_f32 v17, v10, v11, v14
+v_mov_b32 v10, 0x3f801000
+v_mov_b32 v11, 1.0
+v_mov_b32 v13, 0x80000000
+v_cvt_sr_pk_f16_f32 v18, v10, v11, v13
+checkpoint 796
 
 .Lfinish:
 s_wait_storecnt 0
