@@ -58,11 +58,6 @@
       "expected_disassembly_patterns": ["global_atomic_cmpswap_b32.*th:TH_ATOMIC_RETURN", "global_atomic_max_num_f32.*offset:20.*th:TH_ATOMIC_RETURN"]
     },
     {
-      "name": "memory_isa_gfx1250_async_test",
-      "source": "gfx1250/memory_isa/async_memory_test.cpp",
-      "expected_opcodes": ["global_load_async_to_lds_b8", "global_load_async_to_lds_b32", "global_load_async_to_lds_b64", "global_load_async_to_lds_b128", "global_store_async_from_lds_b8", "global_store_async_from_lds_b32", "global_store_async_from_lds_b64", "global_store_async_from_lds_b128", "s_wait_asynccnt"]
-    },
-    {
       "name": "memory_isa_gfx1250_transpose_test",
       "source": "gfx1250/memory_isa/transpose_memory_test.cpp",
       "expected_opcodes": ["global_load_tr4_b64", "global_load_tr6_b96", "global_load_tr8_b64", "global_load_tr16_b128", "ds_load_tr4_b64", "ds_load_tr6_b96", "ds_load_tr8_b64", "ds_load_tr16_b128"]

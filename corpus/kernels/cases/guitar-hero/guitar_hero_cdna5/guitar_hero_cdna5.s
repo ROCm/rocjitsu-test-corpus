@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 397824
+s_mul_i32 s12, ttmp9, 400896
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63042,6 +63042,7 @@ v_mov_b32 v[.Lreg\@], v[80+\offset+.Lreg\@]
 .endr
 .endm
 
+.macro gh_memory_region
 ; The 4 KiB workspace fits one 32-lane wave at 128 bytes per lane.
 ; Wait for both waves to finish earlier uses before reusing it.
 s_wait_storecnt 0
@@ -63060,6 +63061,9 @@ s_wait_alu 0xfffd
 v_add_co_ci_u32 v53, vcc_lo, s15, 0, vcc_lo
 v_readfirstlane_b32 s16, v0
 s_wait_alu 0xf1ff
+.endm
+
+gh_memory_region
 
 ; Checkpoints 771-772: sparse global load, including all destination holes.
 gh_block_registers 0xa5c39e71
@@ -63148,6 +63152,115 @@ s_wait_loadcnt 0
 s_mov_b32 m0, 0
 gh_block_results 0
 checkpoint 776
+
+; Build the original byte pattern, 1 + 17*byte + 29*lane, four bytes at
+; a time. The ordinary DS stores form an independent input for LDS-to-global.
+.macro gh_async_input
+v_mul_lo_u32 v10, 29, v3
+.set .Lbyte\@, 0
+.rept 32
+v_mov_b32 v[96+.Lbyte\@/4], 0
+.set .Lpart\@, 0
+.rept 4
+v_add_nc_u32 v11, ((1+17*(.Lbyte\@+.Lpart\@))&255), v10
+v_and_b32 v11, 255, v11
+v_lshl_or_b32 v[96+.Lbyte\@/4], v11, 8*.Lpart\@, v[96+.Lbyte\@/4]
+.set .Lpart\@, .Lpart\@+1
+.endr
+.set .Lbyte\@, .Lbyte\@+4
+.endr
+.endm
+
+; Keep the 32-byte slots and eight-byte payload offset from CTS.
+.macro gh_async_pairs op
+v_add_nc_u32 v55, 8, v54
+\op\()_b8 v55, v55, s[14:15]
+v_add_nc_u32 v55, 40, v54
+\op\()_b32 v55, v55, s[14:15]
+v_add_nc_u32 v55, 72, v54
+\op\()_b64 v55, v55, s[14:15]
+v_add_nc_u32 v55, 104, v54
+\op\()_b128 v55, v55, s[14:15]
+s_wait_asynccnt 0
+.endm
+
+.macro gh_async_global_write
+.set .Lword\@, 0
+.rept 8
+global_store_b128 v54, v[96+.Lword\@:99+.Lword\@], s[14:15] offset:4*.Lword\@
+.set .Lword\@, .Lword\@+4
+.endr
+s_wait_storecnt 0
+.endm
+
+.macro gh_async_global_read
+.set .Lword\@, 0
+.rept 8
+global_load_b128 v[96+.Lword\@:99+.Lword\@], v54, s[14:15] offset:4*.Lword\@
+.set .Lword\@, .Lword\@+4
+.endr
+s_wait_loadcnt 0
+.endm
+
+; Check the two halves of each 128-byte destination. The second wave
+; contributes zero result words and leaves the 4 KiB workspace untouched.
+gh_memory_region
+gh_block_registers 0
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lasync_load_done
+gh_async_input
+gh_async_global_write
+v_mov_b32 v96, 0xd7d7d7d7
+v_mov_b32 v97, v96
+v_mov_b32 v98, v96
+v_mov_b32 v99, v96
+.irp offset,0,16,32,48,64,80,96,112
+ds_store_b128 v54, v[96:99] offset:\offset
+.endr
+s_wait_dscnt 0
+gh_async_pairs global_load_async_to_lds
+.set .Lword, 0
+.rept 8
+ds_load_b128 v[96+.Lword:99+.Lword], v54 offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_dscnt 0
+.Lasync_load_done:
+gh_block_results 0
+checkpoint 777
+gh_block_results 16
+checkpoint 778
+
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lasync_roundtrip_done
+gh_block_registers 0xd7d7d7d7
+gh_async_global_write
+gh_async_pairs global_store_async_from_lds
+gh_async_global_read
+.Lasync_roundtrip_done:
+gh_block_results 0
+checkpoint 779
+gh_block_results 16
+checkpoint 780
+
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lasync_store_done
+gh_async_input
+.set .Lword, 0
+.rept 8
+ds_store_b128 v54, v[96+.Lword:99+.Lword] offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_dscnt 0
+gh_block_registers 0xd7d7d7d7
+gh_async_global_write
+gh_async_pairs global_store_async_from_lds
+gh_async_global_read
+.Lasync_store_done:
+gh_block_results 0
+checkpoint 781
+gh_block_results 16
+checkpoint 782
 
 .Lfinish:
 s_wait_storecnt 0
