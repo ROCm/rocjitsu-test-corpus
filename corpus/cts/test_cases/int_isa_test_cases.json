@@ -12,8 +12,6 @@
     {"name": "int_isa_rdna4_dpp_w64_test", "supported_targets": ["gfx1201"]},
     {"name": "int_isa_rdna4_permlane_test", "supported_targets": ["gfx1201"]},
     {"name": "int_isa_rdna4_permlane_w64_test", "supported_targets": ["gfx1201"]},
-    {"name": "int_isa_rdna4_ballot_test", "supported_targets": ["gfx1201"]},
-    {"name": "int_isa_rdna4_ballot_w64_test", "supported_targets": ["gfx1201"]},
     {"name": "int_isa_rdna4_reduction_test", "supported_targets": ["gfx1201"]},
     {"name": "int_isa_rdna4_reduction_w64_test", "supported_targets": ["gfx1201"]},
 
@@ -42,7 +40,6 @@
     {"name": "int_isa_gfx1250_ds_swizzle_test", "supported_targets": ["gfx1250"]},
     {"name": "int_isa_gfx1250_dpp_test", "supported_targets": ["gfx1250"]},
     {"name": "int_isa_gfx1250_permlane_test", "supported_targets": ["gfx1250"]},
-    {"name": "int_isa_gfx1250_ballot_test", "supported_targets": ["gfx1250"]},
     {"name": "int_isa_gfx1250_reduction_test", "supported_targets": ["gfx1250"]},
     {"name": "int_isa_gfx1250_source_coverage_test", "supported_targets": ["gfx1250"]}
   ]

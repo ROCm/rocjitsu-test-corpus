@@ -76,12 +76,6 @@
       ]
     },
     {
-      "name": "int_isa_gfx1250_ballot_test",
-      "source": "general/int_isa/ballot_test.cpp",
-      "semantic_only": true,
-      "reason": "The target lowers ballot builtins to EXEC and compare operations rather than a dedicated ballot opcode."
-    },
-    {
       "name": "int_isa_gfx1250_reduction_test",
       "source": "general/int_isa/reduction_test.cpp",
       "expected_opcodes": [

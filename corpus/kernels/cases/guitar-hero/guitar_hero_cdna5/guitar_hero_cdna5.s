@@ -2194,6 +2194,25 @@ gh_cts_copy_mask v24, v25
 fold_results
 
 
+; Ballot lanes with (lane % 5 == 2) or the last lane, then test each mask bit.
+; For these wave sizes, (lane * 205) >> 10 gives lane / 5.
+clear_results
+v_mul_lo_u32 v8, 205, v3
+v_lshrrev_b32 v8, 10, v8
+v_mul_lo_u32 v8, 5, v8
+v_sub_nc_u32 v8, v3, v8
+v_cmp_eq_u32 vcc_lo, 2, v8
+s_wait_alu 0xf1ff
+v_cndmask_b32_e64 v8, 0, 1, vcc_lo
+v_cmp_eq_u32 vcc_lo, 31, v3
+s_wait_alu 0xf1ff
+v_cndmask_b32_e64 v8, v8, 1, vcc_lo
+v_cmp_ne_u32 vcc_lo, 0, v8
+gh_cts_copy_mask v16, v17
+v_lshrrev_b32 v18, v3, v16
+v_and_b32 v18, 1, v18
+fold_results
+
 clear_results
 v_mov_b32 v16, v1
 v_mov_b32 v17, v1 quad_perm:[3,2,1,0]

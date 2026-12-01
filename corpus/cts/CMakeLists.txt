@@ -577,8 +577,6 @@ if(CTS_HAS_RDNA4)
         "${CTS_TEST_CASES_DIR}/general/int_isa/dpp_test.cpp")
     cts_add_rdna4_wave_mode_tests(permlane
         "${CTS_TEST_CASES_DIR}/general/int_isa/permlane_test.cpp")
-    cts_add_rdna4_wave_mode_tests(ballot
-        "${CTS_TEST_CASES_DIR}/general/int_isa/ballot_test.cpp")
     cts_add_rdna4_wave_mode_tests(reduction
         "${CTS_TEST_CASES_DIR}/general/int_isa/reduction_test.cpp")
 

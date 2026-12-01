@@ -1690,6 +1690,32 @@ v_mov_b32 \hi, vcc_hi
 .endif
 .endm
 
+.macro gh_cts_ballot mask
+; Ballot lanes with (lane % 5 == 2) or the last lane, then test each mask bit.
+; For these wave sizes, (lane * 205) >> 10 gives lane / 5.
+clear_results
+v_mul_lo_u32 v8, 205, v3
+v_lshrrev_b32 v8, 10, v8
+v_mul_lo_u32 v8, 5, v8
+v_sub_nc_u32 v8, v3, v8
+v_cmp_eq_u32 \mask, 2, v8
+s_wait_alu 0xf1ff
+v_cndmask_b32_e64 v8, 0, 1, \mask
+v_cmp_eq_u32 \mask, (GUITAR_HERO_WAVE_SIZE-1), v3
+s_wait_alu 0xf1ff
+v_cndmask_b32_e64 v8, v8, 1, \mask
+v_cmp_ne_u32 \mask, 0, v8
+gh_cts_copy_mask v16, v17
+.if GUITAR_HERO_WAVE_SIZE == 64
+v_lshrrev_b64 v[18:19], v3, v[16:17]
+v_mov_b32 v19, 0
+.else
+v_lshrrev_b32 v18, v3, v16
+.endif
+v_and_b32 v18, 1, v18
+fold_results
+.endm
+
 .macro gh_cts_lane_cases cts_mask
 ; Read the first active lane and lane seven from a per-lane sequence.
 clear_results
@@ -2501,6 +2527,12 @@ checkpoint 16
 gh_cts_lane_cases vcc
 .else
 gh_cts_lane_cases vcc_lo
+.endif
+
+.if GUITAR_HERO_WAVE_SIZE == 64
+gh_cts_ballot vcc
+.else
+gh_cts_ballot vcc_lo
 .endif
 
 clear_results
