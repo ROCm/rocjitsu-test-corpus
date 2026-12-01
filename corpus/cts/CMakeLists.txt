@@ -558,11 +558,6 @@ if(CTS_HAS_RDNA4)
         cts_enable_wave64(${wave64_target})
     endfunction()
 
-    cts_add_hip_test(int_isa_rdna4_integer_dot_test
-        "${CTS_TEST_CASES_DIR}/general/int_isa/integer_dot_test.cpp")
-    cts_add_hip_test(int_isa_rdna4_packed_convert_test
-        "${CTS_TEST_CASES_DIR}/general/int_isa/packed_convert_test.cpp")
-
     cts_add_rdna4_wave_mode_tests(ds_permute
         "${CTS_TEST_CASES_DIR}/general/int_isa/ds_permute_test.cpp")
     # Fetch-invalid semantics require the per-lane source value to remain in a
@@ -668,8 +663,6 @@ if(CTS_HAS_GFX1250)
     # Fetch-invalid semantics require the per-lane source value to remain in a
     # VGPR across an EXEC-divergent region. See the RDNA4 targets above.
     target_compile_options(int_isa_gfx1250_ds_permute_test PRIVATE -O2)
-    target_compile_definitions(int_isa_gfx1250_integer_dot_test PRIVATE
-        INT_ISA_TEST_DOT4_IGNORES_CLAMP=1)
     add_custom_target(int_isa_gfx1250_source_coverage_test ALL
         COMMAND "${Python3_EXECUTABLE}"
             "${GFX1250_INT_ISA_COVERAGE_SCRIPT}"

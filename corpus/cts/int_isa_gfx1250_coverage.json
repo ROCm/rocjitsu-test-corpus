@@ -4,27 +4,6 @@
   "scope": "RDNA4-parity integer semantic families that compile for gfx1250, both gfx1250 integer matrix instructions, and selected gfx1250-specific integer instructions. Expected opcodes are checked in the linked runtime images.",
   "tests": [
     {
-      "name": "int_isa_gfx1250_integer_dot_test",
-      "source": "general/int_isa/integer_dot_test.cpp",
-      "expected_opcodes": [
-        "v_dot4_i32_iu8",
-        "v_dot4_u32_u8",
-        "v_dot8_i32_iu4",
-        "v_dot8_u32_u4"
-      ]
-    },
-    {
-      "name": "int_isa_gfx1250_packed_convert_test",
-      "source": "general/int_isa/packed_convert_test.cpp",
-      "expected_opcodes": [
-        "v_cvt_pk_i16_i32",
-        "v_cvt_pk_u16_u32",
-        "v_cvt_pk_norm_i16_f32",
-        "v_cvt_pk_norm_u16_f32",
-        "v_cvt_pk_u8_f32"
-      ]
-    },
-    {
       "name": "int_isa_gfx1250_saturating_pack_test",
       "source": "gfx1250/int_isa/saturating_pack_test.cpp",
       "expected_opcodes": ["v_sat_pk_u8_i16", "v_sat_pk4_i4_i8", "v_sat_pk4_u4_u8"]

@@ -1637,6 +1637,53 @@ s_endpgm
 .endm
 
 ; Fixed operand cases from the integer CTS.
+.macro gh_cts_udot op, a, b, acc
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \acc
+\op v16, v8, v9, v10
+\op v17, v8, v9, v10 clamp
+fold_results
+.endm
+
+.macro gh_cts_sudot op, a, b, acc
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \acc
+\op v16, v8, v9, v10 neg_lo:[0,0,0]
+\op v17, v8, v9, v10 neg_lo:[1,0,0]
+\op v18, v8, v9, v10 neg_lo:[0,1,0]
+\op v19, v8, v9, v10 neg_lo:[1,1,0]
+\op v20, v8, v9, v10 neg_lo:[0,0,0] clamp
+\op v21, v8, v9, v10 neg_lo:[1,0,0] clamp
+\op v22, v8, v9, v10 neg_lo:[0,1,0] clamp
+\op v23, v8, v9, v10 neg_lo:[1,1,0] clamp
+fold_results
+.endm
+
+.macro gh_cts_pack_i16 op, lo, hi
+clear_results
+v_mov_b32 v8, \lo
+v_mov_b32 v9, \hi
+\op v16, v8, v9
+fold_results
+.endm
+
+.macro gh_cts_pack_f32 lo, hi, byte, selector, src
+clear_results
+v_mov_b32 v8, \lo
+v_mov_b32 v9, \hi
+v_mov_b32 v10, \byte
+v_mov_b32 v11, \selector
+v_mov_b32 v12, \src
+v_cvt_pk_norm_i16_f32 v16, v8, v9
+v_cvt_pk_norm_u16_f32 v17, v8, v9
+v_cvt_pk_u8_f32 v18, v10, v11, v12
+fold_results
+.endm
+
 .macro gh_cts_bfe a, b, c
 clear_results
 v_mov_b32 v8, \a
@@ -2081,6 +2128,29 @@ v_cvt_pk_bf8_f32 v29, v4, v5
 v_cvt_f32_fp8 v30, v28
 v_cvt_f32_bf8 v31, v29
 masked_end 6
+
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x00000000, 0x00000001
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0xffffffff, 0x00000001
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0xffff8000, 0x00007fff
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0xffffcfc7, 0x00005ba0
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x00001234, 0xffffedcc
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x00010000, 0xffff7fff
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x80008000, 0xffffffff
+
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00000000, 0x00000001
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x0000ffff, 0x00000000
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00008000, 0x00007fff
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00001234, 0x0000abcd
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00010000, 0xffffffff
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x80008000, 0x00008000
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0xffff7fff, 0x0000ffff
+
+gh_cts_pack_f32 0x00000000, 0x3f800000, 0x00000000, 0x00000000, 0x11223344
+gh_cts_pack_f32 0x3e800000, 0x3f000000, 0x3f800000, 0x00000001, 0x11223344
+gh_cts_pack_f32 0xbe800000, 0x3e800000, 0x42fe0000, 0x00000002, 0xaabbccdd
+gh_cts_pack_f32 0xbf000000, 0x3f000000, 0x437f0000, 0x00000003, 0x01020304
+gh_cts_pack_f32 0x3f000000, 0x3e800000, 0xbf800000, 0x00000000, 0xffffffff
+gh_cts_pack_f32 0xbe800000, 0xbf000000, 0x43820000, 0x00000003, 0x00000000
 checkpoint 6
 
 
@@ -2156,6 +2226,30 @@ v_sad_u16 v29, v1, v2, v0
 v_sad_u32 v30, v1, v2, v0
 v_msad_u8 v31, v1, v2, v0
 masked_end 9
+
+gh_cts_udot v_dot4_u32_u8, 0x00010203, 0x04050607, 0x00000000
+gh_cts_udot v_dot4_u32_u8, 0xff00aa55, 0x0010aa00, 0x00000011
+gh_cts_udot v_dot4_u32_u8, 0xffffffff, 0x01010101, 0xffff0000
+gh_cts_udot v_dot4_u32_u8, 0x800000ff, 0x02030405, 0x7ffffff0
+gh_cts_udot v_dot4_u32_u8, 0xffffffff, 0xffffffff, 0xfffffff0
+
+gh_cts_sudot v_dot4_i32_iu8, 0x00010203, 0x04050607, 0x00000000
+gh_cts_sudot v_dot4_i32_iu8, 0xff00aa55, 0x0010aa00, 0xffffffed
+gh_cts_sudot v_dot4_i32_iu8, 0x807f01ff, 0x7f80ff01, 0x00003039
+gh_cts_sudot v_dot4_i32_iu8, 0xffffffff, 0x01010101, 0xfffffff9
+gh_cts_sudot v_dot4_i32_iu8, 0x80808080, 0x80808080, 0x7fffff6c
+gh_cts_sudot v_dot4_i32_iu8, 0x80808080, 0xffffffff, 0x80000094
+
+gh_cts_udot v_dot8_u32_u4, 0x01234567, 0x76543210, 0x00000000
+gh_cts_udot v_dot8_u32_u4, 0xffffffff, 0x11111111, 0x0000007b
+gh_cts_udot v_dot8_u32_u4, 0x89abcdef, 0xfedcba98, 0x7ffffff0
+gh_cts_udot v_dot8_u32_u4, 0xffffffff, 0xffffffff, 0xfffffff0
+
+gh_cts_sudot v_dot8_i32_iu4, 0x01234567, 0x76543210, 0x00000000
+gh_cts_sudot v_dot8_i32_iu4, 0x89abcdef, 0xfedcba98, 0xffffffef
+gh_cts_sudot v_dot8_i32_iu4, 0x88888888, 0x88888888, 0x7fffff6c
+gh_cts_sudot v_dot8_i32_iu4, 0x88888888, 0x77777777, 0x80000094
+gh_cts_sudot v_dot8_i32_iu4, 0xffffffff, 0x11111111, 0x00000141
 checkpoint 9
 
 
