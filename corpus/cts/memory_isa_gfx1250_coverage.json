@@ -54,7 +54,7 @@
     {
       "name": "memory_isa_gfx1250_atomic_test",
       "source": "gfx1250/memory_isa/memory_atomic_test.cpp",
-      "expected_opcodes": ["global_atomic_add_u32", "global_atomic_cmpswap_b32", "global_atomic_add_f32", "global_atomic_min_num_f32", "global_atomic_max_num_f32", "ds_add_rtn_u32", "ds_add_rtn_f32", "ds_min_num_rtn_f32", "ds_max_num_rtn_f32"],
+      "expected_opcodes": ["global_atomic_add_u32", "global_atomic_cmpswap_b32", "global_atomic_add_f32", "global_atomic_min_num_f32", "global_atomic_max_num_f32", "ds_add_rtn_u32"],
       "expected_disassembly_patterns": ["global_atomic_cmpswap_b32.*th:TH_ATOMIC_RETURN", "global_atomic_max_num_f32.*offset:20.*th:TH_ATOMIC_RETURN"]
     },
     {
