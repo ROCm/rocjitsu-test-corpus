@@ -24,8 +24,8 @@ ROCm/rocm-systems #11939, #11941 and #11942:
   against the exact hardware baseline.
 - `smoke.txt`: ten representative compute and texel-buffer cases.
 - `stress.txt`: twelve maximum-workgroup/LDS cases for separate timing and
-  optional selection with `--case stress`. `--case ci` selects the remainder
-  of the shared inventory and any target-specific additions.
+  optional selection with `--case stress`. `--case ci` selects the other
+  4,814 cases on each target.
 - `excluded-graphics.txt`: four cases from the original 751-case compute
   selection that also initialize images. They are excluded from `compute.txt`
   because image initialization is outside this buffer-only selection. They are
@@ -50,15 +50,15 @@ must pass. With the recorded driver, expect:
 | CI | 4,225 passes / 589 skips | 4,225 passes / 589 skips | 4,249 passes / 565 skips |
 | Full | 4,237 passes / 589 skips | 4,237 passes / 589 skips | 4,261 passes / 565 skips |
 
-The expanded inventory contains 199 compute cases, including indirect dispatch
-and subgroups, and 1,337 image cases. The image coverage includes 1,170
+The expansion adds 199 compute cases, including indirect dispatch and
+subgroups, and 1,337 image cases. The image coverage includes 1,170
 storage-image atomics, 96 size queries, and 71 store, copy, barrier, and
 memory-qualifier cases.
-Every addition must pass. The shared inventory contains 3,278 CI cases and
-3,290 full cases.
+Every addition must pass. The expanded inventory contains 4,826 cases,
+including the twelve stress cases.
 
-New names in `compute.txt` or `texel-buffer.txt` join `--case ci` unless they
-are also listed in `stress.txt`.
+New names in the compute, texel-buffer, or storage-image lists join `--case ci`
+unless they are also listed in `stress.txt`.
 
 ## Build once
 

@@ -61,8 +61,9 @@ selections. Accepted inputs do not by themselves establish case qualification.
   build-time coverage gate extracts the gfx1250 image from each linked test
   executable and verifies that every expected opcode is present in the code
   that the runtime test executes.
-- `corpus/vulkan/`: pinned Vulkan CTS compute and buffer cases for RDNA3/RDNA4
-  through Mesa RADV. See the [build and local smoke-test guide](corpus/vulkan/README.md).
+- `corpus/vulkan/`: pinned Vulkan CTS compute, texel-buffer, and storage-image
+  cases for RDNA3, RDNA3.5, and RDNA4 through Mesa RADV. See the
+  [build and local smoke-test guide](corpus/vulkan/README.md).
 - The [system CTS](corpus/system-cts/README.md) qualifies the gfx1250 VFIO transport,
   QEMU guest peer coherence, and RCCL scale-up and scale-out. Select `--case four-node`
   for the four-node, two-MI455X-per-node topology in daemon and guest modes.
