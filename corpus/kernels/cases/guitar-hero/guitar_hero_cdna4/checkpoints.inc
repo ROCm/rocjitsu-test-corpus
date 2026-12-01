@@ -1235,3 +1235,8 @@
 "cts_fp8_pack_words",
 "cts_fp8_scalar_scale",
 "cts_fp8_scaled_vector_pack",
+"cts_fp8_half_preserve",
+"cts_scaled_sr_byte",
+"cts_scaled_sr_pk32_half",
+"cts_scaled_sr_pk32_bf16",
+"cts_scaled_sr_fp4",

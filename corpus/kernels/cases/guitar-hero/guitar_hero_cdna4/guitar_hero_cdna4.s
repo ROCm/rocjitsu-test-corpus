@@ -1009,7 +1009,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 632832
+s_mul_i32 s12, s68, 635392
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -65504,6 +65504,17 @@ v_cmp_gt_u32 vcc, v11, v12
 v_mov_b32 v13, 0x7fc0
 v_cndmask_b32 v\reg, v\reg, v13, vcc
 .endr
+
+; Scalar scaled widening updates just the selected half.
+v_mov_b32 v26, 0x5af056f0
+v_mov_b32 v27, v26
+v_cvt_scalef32_f16_fp8 v26, v8, 1.0
+v_cvt_scalef32_f16_bf8 v27, v8, 1.0
+v_mov_b32 v13, 0x5af07e00
+.irp reg,26,27
+v_cmp_class_f16 vcc, v\reg, v9
+v_cndmask_b32 v\reg, v\reg, v13, vcc
+.endr
 .endm
 
 gh_cdna4_fp8_decode 0
@@ -65576,6 +65587,121 @@ v_cvt_scalef32_pk_f32_bf8 v[22:23], v17, 2.0
 v_cvt_scalef32_pk_f32_fp8 v[24:25], v18, 2.0
 v_cvt_scalef32_pk_f32_bf8 v[26:27], v19, 2.0
 checkpoint 1235
+
+clear_results
+v_mov_b32 v8, 0x4430c038
+v_mov_b32 v16, 0x5af056f0
+v_cvt_scalef32_f16_fp8 v16, v8, 2.0
+v_mov_b32 v17, 0x5af056f0
+v_cvt_scalef32_f16_fp8 v17, v8, 2.0 op_sel:[0,0,1]
+v_mov_b32 v18, 0x5af056f0
+v_cvt_scalef32_f16_fp8 v18, v8, 2.0 op_sel:[1,0,0]
+v_mov_b32 v19, 0x5af056f0
+v_cvt_scalef32_f16_fp8 v19, v8, 2.0 op_sel:[0,1,1]
+v_mov_b32 v20, 0x5af056f0
+v_cvt_scalef32_f16_fp8 v20, v8, 2.0 op_sel:[1,1,0]
+v_mov_b32 v8, 0x4238c03c
+v_mov_b32 v21, 0x5af056f0
+v_cvt_scalef32_f16_bf8 v21, v8, 2.0
+v_mov_b32 v22, 0x5af056f0
+v_cvt_scalef32_f16_bf8 v22, v8, 2.0 op_sel:[0,0,1]
+v_mov_b32 v23, 0x5af056f0
+v_cvt_scalef32_f16_bf8 v23, v8, 2.0 op_sel:[1,0,0]
+v_mov_b32 v24, 0x5af056f0
+v_cvt_scalef32_f16_bf8 v24, v8, 2.0 op_sel:[0,1,1]
+v_mov_b32 v25, 0x5af056f0
+v_cvt_scalef32_f16_bf8 v25, v8, 2.0 op_sel:[1,1,0]
+checkpoint 1236
+
+; Write the same lane-selected byte as CTS, with decoys in the other bytes.
+.macro gh_cdna4_sr_byte dst, op, src
+.irp reg,48,49,50,51
+v_mov_b32 v\reg, 0xdeadbeef
+.endr
+\op v48, \src, s21, 2.0
+\op v49, \src, s21, 2.0 op_sel:[0,0,1,0]
+\op v50, \src, s21, 2.0 op_sel:[0,0,0,1]
+\op v51, \src, s21, 2.0 op_sel:[0,0,1,1]
+v_mov_b32 \dst, v48
+v_cmp_eq_u32 vcc, 1, v12
+v_cndmask_b32 \dst, \dst, v49, vcc
+v_cmp_eq_u32 vcc, 2, v12
+v_cndmask_b32 \dst, \dst, v50, vcc
+v_cmp_eq_u32 vcc, 3, v12
+v_cndmask_b32 \dst, \dst, v51, vcc
+.endm
+
+clear_results
+v_lshrrev_b32 v12, 2, v3
+gh_input_word v8, vcc, v12, 0x01fe02fe, 0x0401fdfd, 0x01030302, 0xff010202, 0x03fdfd02, 0xfd040004, 0xff030102, 0x02ff0103, 0xfdfc0100, 0xfc030100, 0xfffeffff, 0xfdff0201, 0x01fd01fd, 0xff02ff04, 0xfe0004fd, 0x00fd0200
+v_and_b32 v12, 3, v3
+v_lshlrev_b32 v13, 3, v12
+v_bfe_i32 v8, v8, v13, 8
+v_cvt_f32_i32 v8, v8
+v_cvt_f16_f32 v9, v8
+v_lshrrev_b32 v10, 16, v8
+s_mov_b32 s21, 0xabcd
+gh_cdna4_sr_byte v16, v_cvt_scalef32_sr_fp8_f32, v8
+gh_cdna4_sr_byte v17, v_cvt_scalef32_sr_fp8_f16, v9
+gh_cdna4_sr_byte v18, v_cvt_scalef32_sr_fp8_bf16, v10
+gh_cdna4_sr_byte v19, v_cvt_scalef32_sr_bf8_f32, v8
+gh_cdna4_sr_byte v20, v_cvt_scalef32_sr_bf8_f16, v9
+gh_cdna4_sr_byte v21, v_cvt_scalef32_sr_bf8_bf16, v10
+checkpoint 1237
+
+clear_results
+v_mov_b32 v80, 0xc500c600
+v_mov_b32 v81, 0xc400c500
+v_mov_b32 v82, 0x3c003c00
+v_mov_b32 v83, 0xc400c600
+v_mov_b32 v84, 0xc4004400
+v_mov_b32 v85, 0x40004200
+v_mov_b32 v86, 0x4400c400
+v_mov_b32 v87, 0xc2003c00
+v_mov_b32 v88, 0x46004500
+v_mov_b32 v89, 0xc5004400
+v_mov_b32 v90, 0x4200c400
+v_mov_b32 v91, 0x4600c200
+v_mov_b32 v92, 0x45004000
+v_mov_b32 v93, 0x42004500
+v_mov_b32 v94, 0xc400c500
+v_mov_b32 v95, 0x40004000
+v_cvt_scalef32_sr_pk32_fp6_f16 v[16:21], v[80:95], s21, 2.0
+v_cvt_scalef32_sr_pk32_bf6_f16 v[24:29], v[80:95], s21, 2.0
+checkpoint 1238
+
+clear_results
+v_mov_b32 v80, 0xc0a0c0c0
+v_mov_b32 v81, 0xc080c0a0
+v_mov_b32 v82, 0x3f803f80
+v_mov_b32 v83, 0xc080c0c0
+v_mov_b32 v84, 0xc0804080
+v_mov_b32 v85, 0x40004040
+v_mov_b32 v86, 0x4080c080
+v_mov_b32 v87, 0xc0403f80
+v_mov_b32 v88, 0x40c040a0
+v_mov_b32 v89, 0xc0a04080
+v_mov_b32 v90, 0x4040c080
+v_mov_b32 v91, 0x40c0c040
+v_mov_b32 v92, 0x40a04000
+v_mov_b32 v93, 0x404040a0
+v_mov_b32 v94, 0xc080c0a0
+v_mov_b32 v95, 0x40004000
+v_cvt_scalef32_sr_pk32_fp6_bf16 v[16:21], v[80:95], s21, 2.0
+v_cvt_scalef32_sr_pk32_bf6_bf16 v[24:29], v[80:95], s21, 2.0
+checkpoint 1239
+
+clear_results
+v_bfe_u32 v12, v3, 2, 3
+gh_input_word v8, vcc, v12, 0x74badce4, 0xcc82b917, 0x557439e1, 0x2f2c64a3, 0x41391940, 0x7a38ea3e, 0x0d76a90e, 0xfbde2841
+v_and_b32 v13, 3, v3
+v_lshlrev_b32 v13, 3, v13
+v_lshrrev_b32 v8, v13, v8
+v_cvt_scalef32_pk_f16_fp4 v9, v8, 2.0
+v_cvt_scalef32_pk_bf16_fp4 v10, v8, 2.0
+v_cvt_scalef32_sr_pk_fp4_f16 v16, v9, s21, 2.0
+v_cvt_scalef32_sr_pk_fp4_bf16 v17, v10, s21, 2.0
+checkpoint 1240
 
 .Lfinish:
 s_waitcnt 0
