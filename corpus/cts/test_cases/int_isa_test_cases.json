@@ -2,8 +2,6 @@
   "collection": "int_isa",
   "cases": [
 
-    {"name": "int_isa_rdna4_reduction_test", "supported_targets": ["gfx1201"]},
-    {"name": "int_isa_rdna4_reduction_w64_test", "supported_targets": ["gfx1201"]},
 
     {"name": "int_isa_rdna4_wmma_i32_16x16x16_iu8_test", "supported_targets": ["gfx1201"]},
     {"name": "int_isa_rdna4_wmma_i32_16x16x16_iu8_w64_test", "supported_targets": ["gfx1201"]},
@@ -22,7 +20,6 @@
     {"name": "int_isa_gfx1250_swmmac_i32_16x16x128_iu8_test", "supported_targets": ["gfx1250"]},
 
     {"name": "int_isa_gfx1250_permlane_test", "supported_targets": ["gfx1250"]},
-    {"name": "int_isa_gfx1250_reduction_test", "supported_targets": ["gfx1250"]},
     {"name": "int_isa_gfx1250_source_coverage_test", "supported_targets": ["gfx1250"]}
   ]
 }

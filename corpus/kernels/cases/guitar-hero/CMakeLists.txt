@@ -20,18 +20,18 @@ if("gfx1201" IN_LIST CMAKE_HIP_ARCHITECTURES)
         BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave32.o"
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave64.o"
         COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=gfx1201
-            -mno-wavefrontsize64 -Wa,-defsym,GUITAR_HERO_WAVE_SIZE=32 -x assembler
+            -mno-wavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" -Wa,-defsym,GUITAR_HERO_WAVE_SIZE=32 -x assembler
             -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_rdna4/guitar_hero_rdna4.s"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave32.o"
         COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=gfx1201
-            -mwavefrontsize64 -Wa,-defsym,GUITAR_HERO_WAVE_SIZE=64 -x assembler
+            -mwavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" -Wa,-defsym,GUITAR_HERO_WAVE_SIZE=64 -x assembler
             -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_rdna4/guitar_hero_rdna4.s"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave64.o"
         COMMAND "${GUITAR_HERO_LLD}" -shared
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave32.o"
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave64.o"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4.hsaco"
-        DEPENDS guitar_hero_rdna4/guitar_hero_rdna4.s
+        DEPENDS guitar_hero_rdna4/guitar_hero_rdna4.s integer_reduction.inc
         VERBATIM
     )
     add_custom_target(guitar_hero_rdna4_code_object
@@ -112,13 +112,13 @@ if("gfx1250" IN_LIST CMAKE_HIP_ARCHITECTURES)
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna5.hsaco"
         BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna5.o"
         COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=gfx1250
-            -mno-wavefrontsize64 -x assembler
+            -mno-wavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" -x assembler
             -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_cdna5/guitar_hero_cdna5.s"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna5.o"
         COMMAND "${GUITAR_HERO_LLD}" -shared
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna5.o"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna5.hsaco"
-        DEPENDS guitar_hero_cdna5/guitar_hero_cdna5.s
+        DEPENDS guitar_hero_cdna5/guitar_hero_cdna5.s integer_reduction.inc
         VERBATIM
     )
     add_custom_target(guitar_hero_cdna5_code_object

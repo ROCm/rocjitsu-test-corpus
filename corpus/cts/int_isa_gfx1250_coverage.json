@@ -23,20 +23,6 @@
         "v_permlanex16_b32",
         "v_permlanex16_var_b32"
       ]
-    },
-    {
-      "name": "int_isa_gfx1250_reduction_test",
-      "source": "general/int_isa/reduction_test.cpp",
-      "expected_opcodes": [
-        "v_add_nc_u32_dpp",
-        "v_min_i32_dpp",
-        "v_max_i32_dpp",
-        "v_min_u32_dpp",
-        "v_max_u32_dpp",
-        "v_and_b32_dpp",
-        "v_or_b32_dpp",
-        "v_xor_b32_dpp"
-      ]
     }
   ]
 }

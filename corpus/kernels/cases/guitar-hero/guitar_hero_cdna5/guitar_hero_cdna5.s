@@ -1431,6 +1431,8 @@ set_exec -1
 .endm
 
 ; Fixed operand cases from the integer CTS.
+.include "integer_reduction.inc"
+
 .macro gh_cts_udot op, a, b, acc
 clear_results
 v_mov_b32 v8, \a
@@ -2517,6 +2519,7 @@ checkpoint 17
 
 
 ; Checkpoint 18: reduction
+gh_cts_integer_reductions 32, vcc_lo
 clear_results
 v_mov_b32 v16, v0
 ; XOR butterfly: all lanes see the sum of their wave.

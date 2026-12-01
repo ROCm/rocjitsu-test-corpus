@@ -558,8 +558,6 @@ if(CTS_HAS_RDNA4)
         cts_enable_wave64(${wave64_target})
     endfunction()
 
-    cts_add_rdna4_wave_mode_tests(reduction
-        "${CTS_TEST_CASES_DIR}/general/int_isa/reduction_test.cpp")
 
     cts_add_rdna4_wave_mode_tests(wmma_i32_16x16x16_iu8
         "${CTS_TEST_CASES_DIR}/rdna4/int_isa/wmma_i32_16x16x16_iu8_test.cpp")
