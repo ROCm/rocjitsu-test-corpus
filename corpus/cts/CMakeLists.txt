@@ -294,8 +294,6 @@ if(CTS_HAS_GFX1250)
         "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/cvt_sr_pack_gfx1250_test.cpp")
     fpsan_add_hip_test(fpsan_cvt_sr_pk_f16_gfx1250_test
         "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/cvt_sr_pk_f16_gfx1250_test.cpp")
-    fpsan_add_hip_test(fpsan_load_tr16_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/load_tr16_gfx1250_test.cpp")
     fpsan_add_hip_test(fpsan_wmma_16x16x4_gfx1250_test
         "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_16x16x4_gfx1250_test.cpp")
     fpsan_add_hip_test(fpsan_wmma_16x16x32_gfx1250_test

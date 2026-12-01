@@ -150,10 +150,6 @@
       "supported_targets": ["gfx1250"]
     },
     {
-      "name": "fpsan_load_tr16_gfx1250_test",
-      "supported_targets": ["gfx1250"]
-    },
-    {
       "name": "fpsan_wmma_16x16x4_gfx1250_test",
       "supported_targets": ["gfx1250"]
     },

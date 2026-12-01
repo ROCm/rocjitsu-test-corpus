@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 403968
+s_mul_i32 s12, ttmp9, 404992
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63373,6 +63373,61 @@ gh_transpose_trial global, 2
 checkpoint 787
 gh_transpose_trial lds, 2
 checkpoint 788
+
+; The FPSan wrappers used linear lane addresses and these raw bit patterns.
+; F16 and BF16 share the same TR16 instruction and input words.
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Llinear_ds_done
+
+v_lshlrev_b32 v36, 3, v3
+v_add_nc_u32 v64, 0x12345670, v3
+v_mov_b32 v65, 0x89abcdef
+v_sub_nc_u32 v65, v65, v3
+ds_store_b64 v36, v[64:65]
+
+v_mad_u32_u24 v37, v3, 12, 256
+v_add_nc_u32 v64, 0x0f1e2d3c, v3
+v_mov_b32 v65, 0x4b5a6978
+v_sub_nc_u32 v65, v65, v3
+v_mad_u32_u24 v66, v3, 3, 0x8c7d6e5f
+ds_store_b96 v37, v[64:66]
+
+v_add_nc_u32 v38, 640, v36
+v_mul_lo_u32 v64, 0x01010101, v3
+v_add_nc_u32 v64, 0x13121110, v64
+v_add_nc_u32 v65, 0x04040404, v64
+ds_store_b64 v38, v[64:65]
+global_store_b64 v38, v[64:65], s[14:15]
+
+v_mad_u32_u24 v39, v3, 16, 896
+v_mul_lo_u32 v64, 0x00080008, v3
+v_add_nc_u32 v64, 0x30013000, v64
+v_add_nc_u32 v65, 0x00020002, v64
+v_add_nc_u32 v66, 0x00040004, v64
+v_add_nc_u32 v67, 0x00060006, v64
+ds_store_b128 v39, v[64:67]
+global_store_b128 v39, v[64:67], s[14:15]
+
+s_wait_dscnt 0
+ds_load_tr4_b64 v[16:17], v36
+ds_load_tr6_b96 v[18:20], v37
+ds_load_tr8_b64 v[22:23], v38
+ds_load_tr16_b128 v[24:27], v39
+s_wait_dscnt 0
+.Llinear_ds_done:
+checkpoint 789
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Llinear_global_done
+s_wait_storecnt 0
+global_load_tr8_b64 v[22:23], v38, s[14:15]
+global_load_tr16_b128 v[24:27], v39, s[14:15]
+s_wait_loadcnt 0
+.Llinear_global_done:
+checkpoint 790
 
 .Lfinish:
 s_wait_storecnt 0

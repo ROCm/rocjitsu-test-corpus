@@ -788,3 +788,5 @@
 "cts_lds_transpose_1",
 "cts_global_transpose_2",
 "cts_lds_transpose_2",
+"cts_linear_lds_transpose",
+"cts_linear_global_transpose",
