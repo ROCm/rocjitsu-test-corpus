@@ -1234,3 +1234,4 @@
 "cts_fp8_scalar_decode_192",
 "cts_fp8_pack_words",
 "cts_fp8_scalar_scale",
+"cts_fp8_scaled_vector_pack",

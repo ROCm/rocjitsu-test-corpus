@@ -1009,7 +1009,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 632320
+s_mul_i32 s12, s68, 632832
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -65481,6 +65481,29 @@ v_cmp_class_f32 vcc, v16, v9
 v_cndmask_b32 v16, v16, v10, vcc
 v_cmp_class_f32 vcc, v17, v9
 v_cndmask_b32 v17, v17, v10, vcc
+; Check the vector unpack forms on the same exhaustive byte sweep.
+v_cvt_scalef32_pk_f32_fp8 v[18:19], v8, 1.0
+v_cvt_scalef32_pk_f32_bf8 v[20:21], v8, 1.0
+v_cvt_scalef32_pk_f16_fp8 v22, v8, 1.0
+v_cvt_scalef32_pk_f16_bf8 v23, v8, 1.0
+v_cvt_scalef32_pk_bf16_fp8 v24, v8, 1.0
+v_cvt_scalef32_pk_bf16_bf8 v25, v8, 1.0
+v_cmp_class_f32 vcc, v18, v9
+v_cndmask_b32 v18, v18, v10, vcc
+v_cmp_class_f32 vcc, v20, v9
+v_cndmask_b32 v20, v20, v10, vcc
+.irp reg,22,23
+v_cmp_class_f16 vcc, v\reg, v9
+v_mov_b32 v13, 0x7e00
+v_cndmask_b32 v\reg, v\reg, v13, vcc
+.endr
+.irp reg,24,25
+v_and_b32 v11, 0x7fff, v\reg
+v_mov_b32 v12, 0x7f80
+v_cmp_gt_u32 vcc, v11, v12
+v_mov_b32 v13, 0x7fc0
+v_cndmask_b32 v\reg, v\reg, v13, vcc
+.endr
 .endm
 
 gh_cdna4_fp8_decode 0
@@ -65492,8 +65515,7 @@ checkpoint 1231
 gh_cdna4_fp8_decode 192
 checkpoint 1232
 
-; The original seeded pack pairs, exercised in both destination words.
-clear_results
+.macro gh_cdna4_fp8_pair_inputs
 v_lshrrev_b32 v12, 2, v3
 gh_input_word v8, vcc, v12, 0x41dd1e2e, 0xf1221332, 0xd4043dd2, 0x2f13f312, 0xc310dc10, 0xdf21feff, 0xf2f41d1d, 0x0d20e04d, 0x312cf3c2, 0x334e42df, 0x13f4332e, 0xdccdee2c, 0xfdd4cd40, 0x30312ec2, 0xf31ccdce, 0x2dccf13c
 v_and_b32 v13, 3, v3
@@ -65503,6 +65525,11 @@ v_bfe_i32 v9, v8, 4, 4
 v_bfe_i32 v8, v8, 0, 4
 v_cvt_f32_i32 v8, v8
 v_cvt_f32_i32 v9, v9
+.endm
+
+; The original seeded pack pairs, exercised in both destination words.
+clear_results
+gh_cdna4_fp8_pair_inputs
 v_cvt_pk_fp8_f32 v16, v8, v9
 v_cvt_pk_fp8_f32 v17, v8, v9 op_sel:[0,0,1]
 v_cvt_pk_bf8_f32 v18, v8, v9
@@ -65532,6 +65559,23 @@ v_cvt_scalef32_pk_bf8_f32 v23, v8, 0, 2.0
 v_cvt_scalef32_f32_fp8 v24, v22, 2.0
 v_cvt_scalef32_f32_bf8 v25, v23, 2.0
 checkpoint 1234
+
+; Scaled packs from the original FP16 and BF16 input pairs.
+clear_results
+gh_cdna4_fp8_pair_inputs
+v_cvt_pkrtz_f16_f32 v10, v8, v9
+v_lshrrev_b32 v11, 16, v8
+v_and_b32 v12, 0xffff0000, v9
+v_or_b32 v11, v11, v12
+v_cvt_scalef32_pk_fp8_f16 v16, v10, 2.0
+v_cvt_scalef32_pk_bf8_f16 v17, v10, 2.0
+v_cvt_scalef32_pk_fp8_bf16 v18, v11, 2.0
+v_cvt_scalef32_pk_bf8_bf16 v19, v11, 2.0
+v_cvt_scalef32_pk_f32_fp8 v[20:21], v16, 2.0
+v_cvt_scalef32_pk_f32_bf8 v[22:23], v17, 2.0
+v_cvt_scalef32_pk_f32_fp8 v[24:25], v18, 2.0
+v_cvt_scalef32_pk_f32_bf8 v[26:27], v19, 2.0
+checkpoint 1235
 
 .Lfinish:
 s_waitcnt 0
