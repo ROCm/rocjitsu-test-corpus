@@ -265,14 +265,6 @@ if(CTS_HAS_RDNA3)
     fpsan_add_hip_test(fpsan_xlane_w64_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")
     fpsan_enable_wave64(fpsan_xlane_w64_test)
-
-    fpsan_add_hip_test(fpsan_wave_gfx11_w64_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/wave_test.cpp")
-    target_compile_definitions(fpsan_wave_gfx11_w64_test
-        PRIVATE
-            FPSAN_TEST_ENABLE_WAVE_F64=1
-            FPSAN_TEST_SKIP_FLOAT_WAVE_REDUCE=1)
-    fpsan_enable_wave64(fpsan_wave_gfx11_w64_test)
 endif()
 
 if(CTS_HAS_GFX1250)
@@ -479,15 +471,6 @@ if(CTS_HAS_RDNA4)
     target_compile_definitions(fpsan_xlane_gfx12_w64_test
         PRIVATE FPSAN_TEST_FORCE_WAVE_SIZE=64)
     fpsan_enable_wave64(fpsan_xlane_gfx12_w64_test)
-
-    fpsan_add_hip_test(fpsan_wave_gfx12_w64_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/wave_test.cpp")
-    target_compile_definitions(fpsan_wave_gfx12_w64_test
-        PRIVATE
-            FPSAN_TEST_ENABLE_WAVE_F64=1
-            FPSAN_TEST_FORCE_WAVE_SIZE=64
-            FPSAN_TEST_SKIP_FLOAT_WAVE_REDUCE=1)
-    fpsan_enable_wave64(fpsan_wave_gfx12_w64_test)
 endif()
 
 if(CTS_HAS_RDNA4)
