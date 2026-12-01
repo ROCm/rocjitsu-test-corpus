@@ -47,8 +47,10 @@ def qpa(status="Pass", name=NAME, device_id="0x7448"):
 )
 def test_inventory(target, unsupported_count, unsupported_digest):
     cases = vulkan.discover(TargetSpec(target), list(vulkan.default_config_files()))
-    assert len(cases) == 3290
     assert len({case.id for case in cases}) == len(cases)
+    if target == "gfx1151":
+        cases = [case for case in cases if "gfx1151-extra" not in case.selector_names]
+    assert len(cases) == 3290
     assert (
         sum(case.metadata["allow_not_supported"] for case in cases) == unsupported_count
     )
@@ -74,6 +76,35 @@ def test_inventory(target, unsupported_count, unsupported_digest):
     excluded = set(vulkan.read_cases(vulkan.CORPUS_ROOT / "excluded-graphics.txt"))
     assert len(excluded) == 4
     assert excluded.isdisjoint(names)
+
+
+@pytest.mark.parametrize(
+    "collection,count,digest",
+    [
+        (
+            "compute",
+            199,
+            "51b606569a7331452f92c80d3ca1be65474bbc56f1dd59b08977dd47bb6a3f56",
+        ),
+        (
+            "storage-image",
+            1337,
+            "1459d5ea50f7bda92e7b3d487dcde21b0b7ada784706cecbd4341cc2bc54b443",
+        ),
+    ],
+)
+def test_gfx1151_additional_inventory(collection, count, digest):
+    cases = vulkan.discover(TargetSpec("gfx1151"), list(vulkan.default_config_files()))
+    additional = [
+        case
+        for case in cases
+        if case.collection == collection and "gfx1151-extra" in case.selector_names
+    ]
+    assert len(additional) == count
+    assert all("ci" in case.selector_names for case in additional)
+    assert not any(case.metadata["allow_not_supported"] for case in additional)
+    names = "\n".join(sorted(case.metadata["name"] for case in additional)) + "\n"
+    assert hashlib.sha256(names.encode()).hexdigest() == digest
 
 
 def test_unsupported_patterns_are_scoped_to_inventory(tmp_path):

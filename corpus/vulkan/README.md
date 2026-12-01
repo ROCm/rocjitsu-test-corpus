@@ -1,4 +1,4 @@
-# Vulkan compute and buffer CTS
+# Vulkan compute, texel-buffer, and storage-image CTS
 
 This opt-in `vulkan` suite runs an exact selection from Khronos VK-GL-CTS at
 `93bca01861b0e3ef3c387027a9791e6d065f900c`. It covers RDNA3 (`gfx1100`, W7900),
@@ -12,6 +12,10 @@ ROCm/rocm-systems #11939, #11941 and #11942:
   cases that passed on all three physical devices.
 - `texel-buffer.txt`: 2,543 buffer load/store/atomic cases. These use the buffer
   instruction path despite their upstream `dEQP-VK.image.*` names.
+- `compute-gfx1151.txt` and `storage-image-gfx1151.txt`: additional cases that
+  passed on the physical Radeon 8060S and in Rocjitsu. Only `gfx1151` adds these
+  lists to the shared inventory. Use `--case gfx1151-extra` to run both lists
+  or `--case storage-image` for the additional image cases.
 - `unsupported-gfx*.txt`: `*` patterns for cases reported as `NotSupported` on the
   physical target with Mesa RADV 25.2.8 and libdrm 2.4.125. RDNA3 and RDNA3.5
   have the same 589 unsupported cases. RDNA4 has 565. The adapter expands
@@ -20,7 +24,8 @@ ROCm/rocm-systems #11939, #11941 and #11942:
   against the exact hardware baseline.
 - `smoke.txt`: ten representative compute and texel-buffer cases.
 - `stress.txt`: twelve maximum-workgroup/LDS cases for separate timing and
-  optional selection with `--case stress`. `--case ci` selects the other 3,278.
+  optional selection with `--case stress`. `--case ci` selects the remainder
+  of the shared inventory and any target-specific additions.
 - `excluded-graphics.txt`: four cases from the original 751-case compute
   selection that also initialize images. They are excluded from `compute.txt`
   because image initialization is outside this buffer-only selection. They are
@@ -33,18 +38,23 @@ compute dispatch. With unmodified CTS, these operations use the universal queue;
 RADV 25.2.8 implements them with graphics draws. These are valid CTS operations
 outside this buffer selection. No upstream queue-selection patch is applied.
 
-Graphics, image tiling, sampling and general Vulkan conformance are outside this
-selection. The selection lists contain exact names, so updating CTS cannot
-silently expand the scope. Every selected case is executed, including the known
-unsupported cases.
+Graphics draws, display, and general Vulkan conformance are outside this
+selection. The selection lists contain exact names. Every selected case is
+executed, including the known unsupported cases.
 An unexpected `NotSupported`, missing result, warning, crash or timeout fails.
 Known unsupported results are reported as pytest skips; a newly supported case
 must pass. With the recorded driver, expect:
 
 | Selection | RDNA3 | RDNA3.5 | RDNA4 |
 | --- | --- | --- | --- |
-| CI (3,278 cases) | 2,689 passes / 589 skips | 2,689 passes / 589 skips | 2,713 passes / 565 skips |
-| Full (3,290 cases) | 2,701 passes / 589 skips | 2,701 passes / 589 skips | 2,725 passes / 565 skips |
+| CI | 2,689 passes / 589 skips | 4,225 passes / 589 skips | 2,713 passes / 565 skips |
+| Full | 2,701 passes / 589 skips | 4,237 passes / 589 skips | 2,725 passes / 565 skips |
+
+The `gfx1151` additions include 199 indirect-dispatch and subgroup cases and
+1,337 image cases. The image coverage includes 1,170 storage-image atomics,
+96 size queries, and 71 store, copy, barrier, and memory-qualifier cases.
+Every addition must pass. The shared inventory contains 3,278 CI cases and
+3,290 full cases.
 
 New names in `compute.txt` or `texel-buffer.txt` join `--case ci` unless they
 are also listed in `stress.txt`.
@@ -128,8 +138,8 @@ on a multi-GPU host, use Mesa's
 `DRI_PRIME='pci-0000_03_00_0!'` with your GPU's PCI address. The `!` exposes only
 that GPU to Vulkan. The adapter preserves device-selection environment variables.
 
-Use `--case ci` for the 3,278-case selection. Omit `--case smoke` for all
-3,290 cases, or use `--case stress` for the twelve expensive cases. Individual
+Use `--case ci` for the CI selection. Omit `--case smoke` for the full inventory
+for the target, or use `--case stress` for the twelve expensive cases. Individual
 collections and cases also work, such as `--case texel-buffer` or
 `--case dEQP-VK.compute.pipeline.basic.copy_ssbo_bounds`.
 Pytest-xdist's `-n` option controls concurrent case processes; use `-n 0` to run

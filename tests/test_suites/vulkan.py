@@ -69,21 +69,29 @@ def read_unsupported(path: Path, inventory: set[str]) -> set[str]:
 def discover(target: TargetSpec, target_configs: list[Path]) -> list[CorpusCase]:
     if target.target not in TARGET_DEVICES:
         raise ValueError(f"Vulkan CTS supports only {', '.join(TARGET_DEVICES)}")
-    inventory = {name for path in default_config_files() for name in read_cases(path)}
+    common = default_config_files()
+    inventory = {name for path in common for name in read_cases(path)}
     unsupported = read_unsupported(
         CORPUS_ROOT / f"unsupported-{target.target}.txt", inventory
     )
+    additional = {}
+    if target.target == "gfx1151" and tuple(target_configs) == common:
+        additional = {
+            CORPUS_ROOT / "compute-gfx1151.txt": "compute",
+            CORPUS_ROOT / "storage-image-gfx1151.txt": "storage-image",
+        }
     smoke = set(read_cases(CORPUS_ROOT / "smoke.txt"))
     stress = set(read_cases(CORPUS_ROOT / "stress.txt"))
     cases = []
-    for path in target_configs:
+    for path in (*target_configs, *additional):
+        collection = additional.get(path, path.stem)
         for name in read_cases(path):
             cases.append(
                 CorpusCase(
                     id=f"vulkan.{target.target}.{name}",
                     suite="vulkan",
                     target=target.target,
-                    collection=path.stem,
+                    collection=collection,
                     backend="radv",
                     path=path,
                     build={"system": "prebuilt", "revision": CTS_REVISION},
@@ -91,9 +99,10 @@ def discover(target: TargetSpec, target_configs: list[Path]) -> list[CorpusCase]
                     metadata={"name": name, "allow_not_supported": name in unsupported},
                     selector_names=(
                         name,
-                        path.stem,
+                        collection,
                         "stress" if name in stress else "ci",
                         *(("smoke",) if name in smoke else ()),
+                        *(("gfx1151-extra",) if path in additional else ()),
                     ),
                 )
             )
