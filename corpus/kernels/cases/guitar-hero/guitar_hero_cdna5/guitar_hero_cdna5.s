@@ -1433,6 +1433,12 @@ set_exec -1
 ; Fixed operand cases from the integer CTS.
 .include "integer_reduction.inc"
 
+; Load the positive quarter-step inputs collected by the BF16 CTS.
+.macro gh_cts_bf16_input lane, bits
+v_cmp_eq_u32 vcc_lo, \lane, v3
+v_cndmask_b32_e64 v8, v8, \bits, vcc_lo
+.endm
+
 .macro gh_cts_udot op, a, b, acc
 clear_results
 v_mov_b32 v8, \a
@@ -1949,6 +1955,58 @@ checkpoint 4
 
 
 ; Checkpoint 5: transcendental
+clear_results
+v_mov_b32 v8, 0
+gh_cts_bf16_input 0, 0x40a8
+gh_cts_bf16_input 1, 0x3fe0
+gh_cts_bf16_input 2, 0x4110
+gh_cts_bf16_input 3, 0x40c0
+gh_cts_bf16_input 4, 0x4000
+gh_cts_bf16_input 5, 0x4030
+gh_cts_bf16_input 6, 0x4070
+gh_cts_bf16_input 7, 0x40a8
+gh_cts_bf16_input 8, 0x40f8
+gh_cts_bf16_input 9, 0x4000
+gh_cts_bf16_input 10, 0x4088
+gh_cts_bf16_input 11, 0x4090
+gh_cts_bf16_input 12, 0x3fe0
+gh_cts_bf16_input 13, 0x4108
+gh_cts_bf16_input 14, 0x4070
+gh_cts_bf16_input 15, 0x40f8
+gh_cts_bf16_input 16, 0x40e0
+gh_cts_bf16_input 17, 0x40e8
+gh_cts_bf16_input 18, 0x4088
+gh_cts_bf16_input 19, 0x4030
+gh_cts_bf16_input 20, 0x40a8
+gh_cts_bf16_input 21, 0x40a0
+gh_cts_bf16_input 22, 0x4104
+gh_cts_bf16_input 23, 0x40b8
+gh_cts_bf16_input 24, 0x4020
+gh_cts_bf16_input 25, 0x4090
+gh_cts_bf16_input 26, 0x3fa0
+gh_cts_bf16_input 27, 0x40b0
+gh_cts_bf16_input 28, 0x3fa0
+gh_cts_bf16_input 29, 0x40a8
+gh_cts_bf16_input 30, 0x4020
+gh_cts_bf16_input 31, 0x3f80
+v_rcp_bf16 v16.l, v8.l
+v_nop
+v_rsq_bf16 v17.l, v8.l
+v_nop
+v_sqrt_bf16 v18.l, v8.l
+v_nop
+v_sin_bf16 v19.l, v8.l
+v_nop
+v_cos_bf16 v20.l, v8.l
+v_nop
+v_exp_bf16 v21.l, v8.l
+v_nop
+v_log_bf16 v22.l, v8.l
+v_nop
+v_tanh_bf16 v23.l, v8.l
+v_nop
+fold_results
+
 set_exec -1
 clear_results
 masked_region_begin 5

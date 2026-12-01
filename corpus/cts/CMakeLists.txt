@@ -256,12 +256,6 @@ if(CTS_HAS_RDNA3 OR CTS_HAS_GFX12 OR
                 PRIVATE FPSAN_TEST_ENABLE_FDOT2_EXTENDED=1)
         endif()
     endif()
-    if(CTS_HAS_RDNA4)
-        fpsan_add_hip_test(fpsan_amdgcn_math_dot4_test
-            "${CTS_TEST_CASES_DIR}/general/fpsan/amdgcn_math_dot4_test.cpp")
-        target_compile_definitions(fpsan_amdgcn_math_dot4_test
-            PRIVATE FPSAN_TEST_ENABLE_GFX12_DOT_MATH=1)
-    endif()
 endif()
 
 if(CTS_HAS_RDNA3)
@@ -316,8 +310,6 @@ if(CTS_HAS_RDNA3)
 endif()
 
 if(CTS_HAS_GFX1250)
-    fpsan_add_hip_test(fpsan_amdgcn_bf16_trans_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/amdgcn_bf16_trans_test.cpp")
     fpsan_add_hip_test(fpsan_cvt_f16_fp8_gfx1250_test
         "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/cvt_f16_fp8_gfx1250_test.cpp")
     fpsan_add_hip_test(fpsan_cvt_scalef32_pk_gfx1250_test

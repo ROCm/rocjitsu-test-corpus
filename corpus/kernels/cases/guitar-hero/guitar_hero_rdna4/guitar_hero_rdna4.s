@@ -1639,6 +1639,57 @@ s_endpgm
 ; Fixed operand cases from the integer CTS.
 .include "integer_reduction.inc"
 
+; The two packed inputs use the same RNG seed in the CTS.
+.macro gh_cts_fp8_dot_input lane, packed, accum, cc
+v_cmp_eq_u32 \cc, \lane, v12
+v_cndmask_b32_e64 v8, v8, \packed, \cc
+v_cndmask_b32_e64 v10, v10, \accum, \cc
+.endm
+
+.macro gh_cts_fp8_dot cc
+clear_results
+v_and_b32 v12, 31, v3
+v_mov_b32 v8, 0
+v_mov_b32 v10, 0
+gh_cts_fp8_dot_input 0, 0xd091bb5c, 0xbf000000, \cc
+gh_cts_fp8_dot_input 1, 0x22ae9ef6, 0x3f000000, \cc
+gh_cts_fp8_dot_input 2, 0xe7e1faee, 0xbf000000, \cc
+gh_cts_fp8_dot_input 3, 0xd5c31f79, 0x3e800000, \cc
+gh_cts_fp8_dot_input 4, 0x2082352c, 0xbf400000, \cc
+gh_cts_fp8_dot_input 5, 0xf807b7df, 0xbf400000, \cc
+gh_cts_fp8_dot_input 6, 0xe9d30005, 0x3e800000, \cc
+gh_cts_fp8_dot_input 7, 0x3895afe1, 0x3f800000, \cc
+gh_cts_fp8_dot_input 8, 0xa1e24bba, 0x3f000000, \cc
+gh_cts_fp8_dot_input 9, 0x4ee4092b, 0x3f400000, \cc
+gh_cts_fp8_dot_input 10, 0x18f86863, 0x3f400000, \cc
+gh_cts_fp8_dot_input 11, 0x8c16a625, 0x3e800000, \cc
+gh_cts_fp8_dot_input 12, 0x474ba8c4, 0x3f000000, \cc
+gh_cts_fp8_dot_input 13, 0x3039cd1a, 0x3f000000, \cc
+gh_cts_fp8_dot_input 14, 0x8c006d5f, 0x3e800000, \cc
+gh_cts_fp8_dot_input 15, 0xfe2d7810, 0xbe800000, \cc
+gh_cts_fp8_dot_input 16, 0xf51f2ae7, 0x3f000000, \cc
+gh_cts_fp8_dot_input 17, 0xff1816e4, 0xbf400000, \cc
+gh_cts_fp8_dot_input 18, 0xf702ef59, 0xbf400000, \cc
+gh_cts_fp8_dot_input 19, 0xf7badafa, 0x3f400000, \cc
+gh_cts_fp8_dot_input 20, 0x285954a1, 0x3f800000, \cc
+gh_cts_fp8_dot_input 21, 0xb9d09511, 0x00000000, \cc
+gh_cts_fp8_dot_input 22, 0xf878c4b3, 0x3f800000, \cc
+gh_cts_fp8_dot_input 23, 0xfb2a0137, 0xbf400000, \cc
+gh_cts_fp8_dot_input 24, 0xf508e4aa, 0x3f000000, \cc
+gh_cts_fp8_dot_input 25, 0x1c1fe652, 0x3e800000, \cc
+gh_cts_fp8_dot_input 26, 0x7c419418, 0x3f400000, \cc
+gh_cts_fp8_dot_input 27, 0xcc50aa59, 0xbe800000, \cc
+gh_cts_fp8_dot_input 28, 0xccdf2e5c, 0x3f400000, \cc
+gh_cts_fp8_dot_input 29, 0x4c0a1f3b, 0x3e800000, \cc
+gh_cts_fp8_dot_input 30, 0x2452a9dc, 0xbe800000, \cc
+gh_cts_fp8_dot_input 31, 0x01397d8d, 0x3f000000, \cc
+v_dot4_f32_fp8_fp8 v16, v8, v8, v10
+v_dot4_f32_fp8_bf8 v17, v8, v8, v10
+v_dot4_f32_bf8_fp8 v18, v8, v8, v10
+v_dot4_f32_bf8_bf8 v19, v8, v8, v10
+fold_results
+.endm
+
 .macro gh_cts_udot op, a, b, acc
 clear_results
 v_mov_b32 v8, \a
@@ -2209,6 +2260,11 @@ checkpoint 8
 
 
 ; Checkpoint 9: dot
+.if GUITAR_HERO_WAVE_SIZE == 64
+gh_cts_fp8_dot vcc
+.else
+gh_cts_fp8_dot vcc_lo
+.endif
 clear_results
 masked_begin 9
 v_dot2_f32_f16 v16, v8, v9, 0
