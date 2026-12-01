@@ -1009,7 +1009,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 635392
+s_mul_i32 s12, s68, 635904
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -65702,6 +65702,46 @@ v_cvt_scalef32_pk_bf16_fp4 v10, v8, 2.0
 v_cvt_scalef32_sr_pk_fp4_f16 v16, v9, s21, 2.0
 v_cvt_scalef32_sr_pk_fp4_bf16 v17, v10, s21, 2.0
 checkpoint 1240
+
+; Preserve the byte patterns and packed LDS strides of the former wrapper tests.
+clear_results
+s_waitcnt 0
+s_mov_b32 m0, -1
+v_lshlrev_b32 v36, 3, v3
+v_add_u32 v37, 512, v36
+v_mul_lo_u32 v38, 12, v3
+v_add_u32 v38, 1024, v38
+v_add_u32 v39, 1792, v36
+
+v_add_u32 v8, 0x12345670, v3
+v_sub_u32 v9, 0x89abcdef, v3
+ds_write_b64 v36, v[8:9]
+
+v_mov_b32 v11, 0x01010101
+v_mul_lo_u32 v8, v11, v3
+v_add_u32 v8, 0x13121110, v8
+v_add_u32 v9, 0x04040404, v8
+ds_write_b64 v37, v[8:9]
+
+v_add_u32 v8, 0x0f1e2d3c, v3
+v_sub_u32 v9, 0x4b5a6978, v3
+v_mov_b32 v11, 0x8c7d6e5f
+v_mad_u32_u24 v10, v3, 3, v11
+ds_write_b96 v38, v[8:10]
+
+v_mov_b32 v11, 0x00040004
+v_mul_lo_u32 v8, v11, v3
+v_add_u32 v8, 0x30013000, v8
+v_add_u32 v9, 0x00020002, v8
+ds_write_b64 v39, v[8:9]
+
+s_waitcnt 0
+ds_read_b64_tr_b4 v[16:17], v36
+ds_read_b64_tr_b8 v[18:19], v37
+ds_read_b96_tr_b6 v[20:22], v38
+ds_read_b64_tr_b16 v[24:25], v39
+s_waitcnt 0
+checkpoint 1241
 
 .Lfinish:
 s_waitcnt 0

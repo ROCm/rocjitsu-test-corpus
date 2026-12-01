@@ -1240,3 +1240,4 @@
 "cts_scaled_sr_pk32_half",
 "cts_scaled_sr_pk32_bf16",
 "cts_scaled_sr_fp4",
+"cts_lds_linear_transpose",

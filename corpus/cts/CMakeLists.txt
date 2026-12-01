@@ -279,8 +279,6 @@ if(CTS_HAS_CDNA4)
         "${CTS_TEST_CASES_DIR}/cdna4/fpsan/mfma_gfx950_scaled_test.cpp")
     fpsan_add_hip_test(fpsan_mfma_gfx950_smfmac_test
         "${CTS_TEST_CASES_DIR}/cdna4/fpsan/mfma_gfx950_smfmac_test.cpp")
-    fpsan_add_hip_test(fpsan_ds_read_tr_test
-        "${CTS_TEST_CASES_DIR}/cdna4/fpsan/ds_read_tr_test.cpp")
 
     fpsan_add_hip_test(fpsan_xlane_gfx950_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")

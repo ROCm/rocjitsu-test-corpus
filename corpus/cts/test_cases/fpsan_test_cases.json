@@ -14,10 +14,6 @@
       "supported_targets": ["gfx950"]
     },
     {
-      "name": "fpsan_ds_read_tr_test",
-      "supported_targets": ["gfx950"]
-    },
-    {
       "name": "fpsan_xlane_gfx950_test",
       "supported_targets": ["gfx950"]
     },
