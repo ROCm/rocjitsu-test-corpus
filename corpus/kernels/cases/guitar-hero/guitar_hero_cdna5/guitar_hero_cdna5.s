@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 400896
+s_mul_i32 s12, ttmp9, 403968
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63261,6 +63261,118 @@ gh_block_results 0
 checkpoint 781
 gh_block_results 16
 checkpoint 782
+
+; Pack coordinate labels from the CTS input: label(m,k) is 16*k+m.
+; The narrow formats spread the coordinate bits over successive trials.
+.macro gh_transpose_pack bits, count, step, trial
+.irp reg,64,65,66,67
+v_mov_b32 v\reg, 0
+.endr
+.if \bits*\trial < 32
+.set .Lelem\@, 0
+.rept \count
+.set .Lbit\@, \bits*.Lelem\@
+.set .Lreg\@, 64+.Lbit\@/32
+.set .Lshift\@, .Lbit\@%32
+v_add_nc_u32 v13, \step*.Lelem\@, v10
+v_bfe_u32 v13, v13, \bits*\trial, \bits
+v_lshl_or_b32 v[.Lreg\@], v13, .Lshift\@, v[.Lreg\@]
+.if .Lshift\@+\bits > 32
+v_lshrrev_b32 v13, 32-.Lshift\@, v13
+v_or_b32 v[.Lreg\@+1], v13, v[.Lreg\@+1]
+.endif
+.set .Lelem\@, .Lelem\@+1
+.endr
+.endif
+.endm
+
+.macro gh_transpose_trial space, trial
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltranspose_done\@
+
+; TR4 and TR6 inputs are packed column-major, one column per writer lane.
+v_lshlrev_b32 v10, 4, v3
+v_lshlrev_b32 v36, 3, v3
+gh_transpose_pack 4, 16, 1, \trial
+.ifc \space,global
+global_store_b64 v36, v[64:65], s[14:15]
+.else
+ds_store_b64 v36, v[64:65]
+.endif
+v_mad_u32_u24 v37, v3, 12, 256
+gh_transpose_pack 6, 16, 1, \trial
+.ifc \space,global
+global_store_b96 v37, v[64:66], s[14:15]
+.else
+ds_store_b96 v37, v[64:66]
+.endif
+; TR6 request columns are 4*(lane>>3) + (lane&3) + 16*((lane>>2)&1).
+v_bfe_u32 v37, v3, 3, 2
+v_lshlrev_b32 v37, 2, v37
+v_and_b32 v9, 3, v3
+v_or_b32 v37, v37, v9
+v_and_b32 v9, 4, v3
+v_lshl_or_b32 v37, v9, 2, v37
+v_mad_u32_u24 v37, v37, 12, 256
+
+; TR16 and global TR8 use two row halves of each column.
+v_lshrrev_b32 v9, 1, v3
+v_and_b32 v9, 8, v9
+v_and_b32 v12, 7, v3
+v_or_b32 v9, v9, v12
+v_and_b32 v12, 8, v3
+v_lshl_or_b32 v10, v9, 4, v12
+v_mad_u32_u24 v39, v10, 2, 896
+gh_transpose_pack 16, 8, 1, \trial
+.ifc \space,global
+global_store_b128 v39, v[64:67], s[14:15]
+v_add_nc_u32 v38, 640, v10
+gh_transpose_pack 8, 8, 1, \trial
+global_store_b64 v38, v[64:65], s[14:15]
+s_wait_storecnt 0
+global_load_tr4_b64 v[16:17], v36, s[14:15]
+global_load_tr6_b96 v[18:20], v37, s[14:15]
+global_load_tr8_b64 v[22:23], v38, s[14:15]
+global_load_tr16_b128 v[24:27], v39, s[14:15]
+s_wait_loadcnt 0
+.else
+ds_store_b128 v39, v[64:67]
+; DS TR8 instead uses row-major input, split into eight-column halves.
+v_lshrrev_b32 v9, 1, v3
+v_and_b32 v9, 12, v9
+v_and_b32 v12, 3, v3
+v_or_b32 v9, v9, v12
+v_and_b32 v12, 4, v3
+v_lshlrev_b32 v12, 1, v12
+v_lshl_or_b32 v38, v9, 4, v12
+v_add_nc_u32 v38, 640, v38
+v_lshl_or_b32 v10, v12, 4, v9
+gh_transpose_pack 8, 8, 16, \trial
+ds_store_b64 v38, v[64:65]
+s_wait_dscnt 0
+ds_load_tr4_b64 v[16:17], v36
+ds_load_tr6_b96 v[18:20], v37
+ds_load_tr8_b64 v[22:23], v38
+ds_load_tr16_b128 v[24:27], v39
+s_wait_dscnt 0
+.endif
+.Ltranspose_done\@:
+.endm
+
+gh_memory_region
+gh_transpose_trial global, 0
+checkpoint 783
+gh_transpose_trial lds, 0
+checkpoint 784
+gh_transpose_trial global, 1
+checkpoint 785
+gh_transpose_trial lds, 1
+checkpoint 786
+gh_transpose_trial global, 2
+checkpoint 787
+gh_transpose_trial lds, 2
+checkpoint 788
 
 .Lfinish:
 s_wait_storecnt 0
