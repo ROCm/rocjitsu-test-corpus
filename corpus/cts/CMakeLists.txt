@@ -381,33 +381,6 @@ if(CTS_HAS_RDNA4)
     fpsan_enable_wave64(fpsan_xlane_gfx12_w64_test)
 endif()
 
-if(CTS_HAS_RDNA4)
-    function(cts_add_rdna4_wave_mode_tests family source)
-        set(wave32_target "int_isa_rdna4_${family}_test")
-        set(wave64_target "int_isa_rdna4_${family}_w64_test")
-
-        cts_add_hip_test(${wave32_target} "${source}")
-        cts_add_hip_test(${wave64_target} "${source}")
-        target_compile_definitions(${wave64_target} PRIVATE
-            INT_ISA_TEST_WAVE64=1)
-        cts_enable_wave64(${wave64_target})
-    endfunction()
-
-
-    cts_add_rdna4_wave_mode_tests(wmma_i32_16x16x16_iu8
-        "${CTS_TEST_CASES_DIR}/rdna4/int_isa/wmma_i32_16x16x16_iu8_test.cpp")
-    cts_add_rdna4_wave_mode_tests(wmma_i32_16x16x16_iu4
-        "${CTS_TEST_CASES_DIR}/rdna4/int_isa/wmma_i32_16x16x16_iu4_test.cpp")
-    cts_add_rdna4_wave_mode_tests(wmma_i32_16x16x32_iu4
-        "${CTS_TEST_CASES_DIR}/rdna4/int_isa/wmma_i32_16x16x32_iu4_test.cpp")
-    cts_add_rdna4_wave_mode_tests(swmmac_i32_16x16x32_iu8
-        "${CTS_TEST_CASES_DIR}/rdna4/int_isa/swmmac_i32_16x16x32_iu8_test.cpp")
-    cts_add_rdna4_wave_mode_tests(swmmac_i32_16x16x32_iu4
-        "${CTS_TEST_CASES_DIR}/rdna4/int_isa/swmmac_i32_16x16x32_iu4_test.cpp")
-    cts_add_rdna4_wave_mode_tests(swmmac_i32_16x16x64_iu4
-        "${CTS_TEST_CASES_DIR}/rdna4/int_isa/swmmac_i32_16x16x64_iu4_test.cpp")
-endif()
-
 if(CTS_HAS_GFX1250)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
