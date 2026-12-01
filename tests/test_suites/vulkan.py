@@ -28,7 +28,13 @@ from support.define_contracts import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORPUS_ROOT = REPO_ROOT / "corpus" / "vulkan"
 CTS_REVISION = (CORPUS_ROOT / "revision.txt").read_text(encoding="utf-8").strip()
-TARGET_DEVICES = {"gfx1100": 0x7448, "gfx1151": 0x1586, "gfx1201": 0x7551}
+TARGET_DEVICES = {
+    "gfx1010": 0x731F,
+    "gfx1030": 0x73BF,
+    "gfx1100": 0x7448,
+    "gfx1151": 0x1586,
+    "gfx1201": 0x7551,
+}
 
 
 def default_config_files() -> tuple[Path, ...]:
@@ -82,7 +88,9 @@ def discover(target: TargetSpec, target_configs: list[Path]) -> list[CorpusCase]
         }
     smoke = set(read_cases(CORPUS_ROOT / "smoke.txt"))
     stress = set(read_cases(CORPUS_ROOT / "stress.txt"))
-    extra_selectors = ("extended", "gfx1151-extra") if target.target == "gfx1151" else ("extended",)
+    extra_selectors = (
+        ("extended", "gfx1151-extra") if target.target == "gfx1151" else ("extended",)
+    )
     cases = []
     for path in (*target_configs, *additional):
         collection = additional.get(path, path.stem)

@@ -1,8 +1,9 @@
 # Vulkan compute, texel-buffer, and storage-image CTS
 
 This opt-in `vulkan` suite runs an exact selection from Khronos VK-GL-CTS at
-`93bca01861b0e3ef3c387027a9791e6d065f900c`. It covers RDNA3 (`gfx1100`, W7900),
-RDNA3.5 (`gfx1151`, Radeon 8060S), and RDNA4 (`gfx1201`, R9700). It is separate
+`93bca01861b0e3ef3c387027a9791e6d065f900c`. It covers RDNA1
+(`gfx1010`, RX 5700 XT), RDNA2 (`gfx1030`, RX 6800 XT), RDNA3 (`gfx1100`,
+W7900), RDNA3.5 (`gfx1151`, Radeon 8060S), and RDNA4 (`gfx1201`, R9700). It is separate
 from the HIP `cts` suite.
 
 The checked-in lists come from the compute/buffer qualification accompanying
@@ -16,12 +17,14 @@ ROCm/rocm-systems #11939, #11941 and #11942:
   storage-image cases qualified on the physical W7900, Radeon 8060S, and R9700
   and on their rocjitsu configurations. Use `--case extended` for both lists
   or `--case storage-image` for the additional image cases.
-- `unsupported-gfx*.txt`: `*` patterns for cases reported as `NotSupported` on the
-  physical target with Mesa RADV 25.2.8 and libdrm 2.4.125. RDNA3 and RDNA3.5
-  have the same 589 unsupported cases. RDNA4 has 565. The adapter expands
+- `unsupported-gfx*.txt`: `*` patterns for cases reported as `NotSupported`.
+  The gfx1010 and gfx1030 baselines come from Mesa RADV 25.2.8 and 26.3.1
+  on the simulated RX 5700 XT and RX 6800 XT. Both skip the same 600 cases. The RDNA3,
+  RDNA3.5, and RDNA4 baselines come from the physical GPUs with Mesa RADV
+  25.2.8 and libdrm 2.4.125. The adapter expands
   patterns against `compute.txt` and `texel-buffer.txt` and rejects any pattern
   with zero matches. Unit tests check the count and digest of each expanded set
-  against the exact hardware baseline.
+  against the recorded per-target baseline.
 - `smoke.txt`: ten representative compute and texel-buffer cases.
 - `stress.txt`: twelve maximum-workgroup/LDS cases for separate timing and
   optional selection with `--case stress`. `--case ci` selects the other
@@ -49,6 +52,9 @@ must pass. With the recorded driver, expect:
 | --- | --- | --- | --- |
 | CI | 4,225 passes / 589 skips | 4,225 passes / 589 skips | 4,249 passes / 565 skips |
 | Full | 4,237 passes / 589 skips | 4,237 passes / 589 skips | 4,261 passes / 565 skips |
+
+On simulated RDNA1 and RDNA2, the CI selection passes 4,214 cases and skips
+600 on each target. All 1,536 cases in the expansion pass.
 
 The expansion adds 199 compute cases, including indirect dispatch and
 subgroups, and 1,337 image cases. The image coverage includes 1,170
@@ -101,9 +107,10 @@ changes to the build settings or packaging to publish a new version. The
 workflow performs no GPU qualification; consumers must still run their selected
 CTS cases.
 
-Before updating a consumer's corpus pin, verify that the matching release and
-required assets exist. The release is derived from that pin; no separate release
-version or source-build fallback is needed.
+Consumers can reuse an existing release when only the case lists, supported
+targets, or expected results change. Pin the full commit of the release that
+built the binary and verify its checksum. A new CTS revision or a change to
+the build recipe needs a corresponding binary.
 
 Download the release assets, then verify and extract CTS from the root of a
 compatible Ubuntu 24.04 x86-64 corpus checkout:
@@ -113,10 +120,9 @@ sha256sum --check SHA256SUMS
 tar -xzf vulkan-cts-linux-x64.tar.gz
 ```
 
-Use the exact release for the selected corpus commit. The archive preserves
-the default binary and data paths, so the suite needs no path overrides. The
-source and intermediate build files are omitted; use the build script in a
-separate build directory if you also need to rebuild CTS locally.
+The archive preserves the default binary and data paths, so the suite needs
+no path overrides. Use the build script in a separate directory if you also
+need to rebuild CTS locally.
 
 ## Run on hardware
 

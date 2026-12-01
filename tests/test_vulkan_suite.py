@@ -29,6 +29,16 @@ def qpa(status="Pass", name=NAME, device_id="0x7448"):
     "target,unsupported_count,unsupported_digest",
     [
         (
+            "gfx1010",
+            600,
+            "eecd88c79af4bdf79204f360340aaea63509771aed52187e0d6d682b94d583d2",
+        ),
+        (
+            "gfx1030",
+            600,
+            "eecd88c79af4bdf79204f360340aaea63509771aed52187e0d6d682b94d583d2",
+        ),
+        (
             "gfx1100",
             589,
             "6630ad4abf9a2e737651fb509c327515f7f1e61a961b0c47a8f98f08263ac34b",
@@ -69,7 +79,7 @@ def test_inventory(target, unsupported_count, unsupported_digest):
     unsupported = vulkan.read_unsupported(
         vulkan.CORPUS_ROOT / f"unsupported-{target}.txt", names
     )
-    # Freeze the original hardware baseline, including membership: equal counts
+    # Freeze the per-target baseline, including membership: equal counts
     # alone would miss patterns that accidentally swap supported/unsupported cases.
     expanded = "\n".join(sorted(unsupported)) + "\n"
     assert hashlib.sha256(expanded.encode()).hexdigest() == unsupported_digest
@@ -140,14 +150,21 @@ def test_compute_only_collection_keeps_full_unsupported_inventory():
 
 def test_unsupported_target_fails_collection():
     with pytest.raises(
-        ValueError, match="Vulkan CTS supports only gfx1100, gfx1151, gfx1201"
+        ValueError,
+        match="Vulkan CTS supports only gfx1010, gfx1030, gfx1100, gfx1151, gfx1201",
     ):
         vulkan.discover(TargetSpec("gfx1250"), [])
 
 
 @pytest.mark.parametrize(
     "target,device_id",
-    [("gfx1100", "0x7448"), ("gfx1151", "0x1586"), ("gfx1201", "0x7551")],
+    [
+        ("gfx1010", "0x731f"),
+        ("gfx1030", "0x73bf"),
+        ("gfx1100", "0x7448"),
+        ("gfx1151", "0x1586"),
+        ("gfx1201", "0x7551"),
+    ],
 )
 def test_expected_results(target, device_id):
     assert vulkan.check_result(qpa(device_id=device_id), NAME, target, False) == "Pass"
