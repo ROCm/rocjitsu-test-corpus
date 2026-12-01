@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 411648
+s_mul_i32 s12, ttmp9, 420352
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63592,6 +63592,184 @@ v_cvt_sr_bf8_f16 v21, v8.l, v9
 v_cvt_f16_fp8 v22.l, v20
 v_cvt_f16_bf8 v23.l, v21
 checkpoint 803
+
+; Native exact vectors from the scaled conversion CTS. The unpack scale
+; fills all four bytes so both halves of an active wave see the same factor.
+v_mov_b32 v64, 0x3f000000
+v_mov_b32 v65, 0xbf800000
+v_mov_b32 v66, 0x3fc00000
+v_mov_b32 v67, 0xc0000000
+v_mov_b32 v68, 0x40400000
+v_mov_b32 v69, 0xc0800000
+v_mov_b32 v70, 0x40c00000
+v_mov_b32 v71, 0xbf000000
+v_mov_b32 v72, 0x3f800000
+v_mov_b32 v73, 0x40000000
+v_mov_b32 v74, 0x40800000
+v_mov_b32 v75, 0xbfc00000
+v_mov_b32 v76, 0xc0400000
+v_mov_b32 v77, 0xc0c00000
+v_mov_b32 v78, 0x00000000
+v_mov_b32 v79, 0xc0000000
+v_mov_b32 v80, 0xbc003800
+v_mov_b32 v81, 0xc0003e00
+v_mov_b32 v82, 0xc4004200
+v_mov_b32 v83, 0xb8004600
+v_mov_b32 v84, 0x40003c00
+v_mov_b32 v85, 0xbe004400
+v_mov_b32 v86, 0xc600c200
+v_mov_b32 v87, 0xc0000000
+v_mov_b32 v88, 0xbf803f00
+v_mov_b32 v89, 0xc0003fc0
+v_mov_b32 v90, 0xc0804040
+v_mov_b32 v91, 0xbf0040c0
+v_mov_b32 v92, 0x40003f80
+v_mov_b32 v93, 0xbfc04080
+v_mov_b32 v94, 0xc0c0c040
+v_mov_b32 v95, 0xc0000000
+
+; cts_scale_pack_pk8_f32
+clear_results
+v_cvt_scalef32_pk8_fp4_f32 v16, v[64:71], 1.0
+v_cvt_scalef32_sr_pk8_fp4_f32 v17, v[64:71], 0x55, 1.0
+v_cvt_scalef32_pk8_fp8_f32 v[18:19], v[64:71], 1.0
+v_cvt_scalef32_sr_pk8_fp8_f32 v[20:21], v[64:71], 0x1234abcd, 1.0
+v_cvt_scalef32_pk8_bf8_f32 v[22:23], v[64:71], 1.0
+v_cvt_scalef32_sr_pk8_bf8_f32 v[24:25], v[64:71], 0x1234abcd, 1.0
+v_cvt_scalef32_pk8_fp8_f32 v[26:27], v[64:71], 2.0
+checkpoint 804
+
+; cts_scale_pack_pk16_f32
+clear_results
+v_cvt_scalef32_pk16_fp6_f32 v[16:18], v[64:79], 1.0
+v_cvt_scalef32_sr_pk16_fp6_f32 v[20:22], v[64:79], 0x99, 1.0
+v_cvt_scalef32_pk16_bf6_f32 v[24:26], v[64:79], 1.0
+v_cvt_scalef32_sr_pk16_bf6_f32 v[28:30], v[64:79], 0x99, 1.0
+checkpoint 805
+
+; cts_scale_pack_pk8_f16
+clear_results
+v_cvt_scalef32_pk8_fp4_f16 v16, v[80:83], 1.0
+v_cvt_scalef32_sr_pk8_fp4_f16 v17, v[80:83], 0x55, 1.0
+v_cvt_scalef32_pk8_fp8_f16 v[18:19], v[80:83], 1.0
+v_cvt_scalef32_sr_pk8_fp8_f16 v[20:21], v[80:83], 0x1234abcd, 1.0
+v_cvt_scalef32_pk8_bf8_f16 v[22:23], v[80:83], 1.0
+v_cvt_scalef32_sr_pk8_bf8_f16 v[24:25], v[80:83], 0x1234abcd, 1.0
+checkpoint 806
+
+; cts_scale_pack_pk16_f16
+clear_results
+v_cvt_scalef32_pk16_fp6_f16 v[16:18], v[80:87], 1.0
+v_cvt_scalef32_sr_pk16_fp6_f16 v[20:22], v[80:87], 0x99, 1.0
+v_cvt_scalef32_pk16_bf6_f16 v[24:26], v[80:87], 1.0
+v_cvt_scalef32_sr_pk16_bf6_f16 v[28:30], v[80:87], 0x99, 1.0
+checkpoint 807
+
+; cts_scale_pack_pk8_bf16
+clear_results
+v_cvt_scalef32_pk8_fp4_bf16 v16, v[88:91], 1.0
+v_cvt_scalef32_sr_pk8_fp4_bf16 v17, v[88:91], 0x55, 1.0
+v_cvt_scalef32_pk8_fp8_bf16 v[18:19], v[88:91], 1.0
+v_cvt_scalef32_sr_pk8_fp8_bf16 v[20:21], v[88:91], 0x1234abcd, 1.0
+v_cvt_scalef32_pk8_bf8_bf16 v[22:23], v[88:91], 1.0
+v_cvt_scalef32_sr_pk8_bf8_bf16 v[24:25], v[88:91], 0x1234abcd, 1.0
+checkpoint 808
+
+; cts_scale_pack_pk16_bf16
+clear_results
+v_cvt_scalef32_pk16_fp6_bf16 v[16:18], v[88:95], 1.0
+v_cvt_scalef32_sr_pk16_fp6_bf16 v[20:22], v[88:95], 0x99, 1.0
+v_cvt_scalef32_pk16_bf6_bf16 v[24:26], v[88:95], 1.0
+v_cvt_scalef32_sr_pk16_bf6_bf16 v[28:30], v[88:95], 0x99, 1.0
+checkpoint 809
+
+v_mov_b32 v64, 0x97e5c3a1
+s_mov_b32 s20, 0x7f7f7f7f
+s_wait_alu 0xfffe
+
+; cts_scale_unpack_fp4_f32
+clear_results
+v_cvt_scale_pk8_f32_fp4 v[16:23], v64, s20
+checkpoint 810
+
+; cts_scale_unpack_fp4_f16_bf16
+clear_results
+v_cvt_scale_pk8_f16_fp4 v[16:19], v64, s20
+v_cvt_scale_pk8_bf16_fp4 v[20:23], v64, s20
+checkpoint 811
+
+v_mov_b32 v64, 0xc03cb830
+v_mov_b32 v65, 0xb04cc844
+s_mov_b32 s20, 0x7f7f7f7f
+s_wait_alu 0xfffe
+
+; cts_scale_unpack_fp8_f32
+clear_results
+v_cvt_scale_pk8_f32_fp8 v[16:23], v[64:65], s20
+checkpoint 812
+
+; cts_scale_unpack_fp8_f16_bf16
+clear_results
+v_cvt_scale_pk8_f16_fp8 v[16:19], v[64:65], s20
+v_cvt_scale_pk8_bf16_fp8 v[20:23], v[64:65], s20
+checkpoint 813
+
+; cts_scale_unpack_fp8_double
+clear_results
+s_mov_b32 s20, 0x80808080
+s_wait_alu 0xfffe
+v_cvt_scale_pk8_f32_fp8 v[16:23], v[64:65], s20
+checkpoint 814
+
+v_mov_b32 v64, 0xc03ebc38
+v_mov_b32 v65, 0xb846c442
+s_mov_b32 s20, 0x7f7f7f7f
+s_wait_alu 0xfffe
+
+; cts_scale_unpack_bf8_f32
+clear_results
+v_cvt_scale_pk8_f32_bf8 v[16:23], v[64:65], s20
+checkpoint 815
+
+; cts_scale_unpack_bf8_f16_bf16
+clear_results
+v_cvt_scale_pk8_f16_bf8 v[16:19], v[64:65], s20
+v_cvt_scale_pk8_bf16_bf8 v[20:23], v[64:65], s20
+checkpoint 816
+
+v_mov_b32 v64, 0x14c0ca04
+v_mov_b32 v65, 0x840891ce
+v_mov_b32 v66, 0xc00f34b1
+s_mov_b32 s20, 0x7f7f7f7f
+s_wait_alu 0xfffe
+
+; cts_scale_unpack_fp6_f32
+clear_results
+v_cvt_scale_pk16_f32_fp6 v[16:31], v[64:66], s20
+checkpoint 817
+
+; cts_scale_unpack_fp6_f16_bf16
+clear_results
+v_cvt_scale_pk16_f16_fp6 v[16:23], v[64:66], s20
+v_cvt_scale_pk16_bf16_fp6 v[24:31], v[64:66], s20
+checkpoint 818
+
+v_mov_b32 v64, 0x12c0eb08
+v_mov_b32 v65, 0x440ca16d
+v_mov_b32 v66, 0xc00db2b9
+s_mov_b32 s20, 0x7f7f7f7f
+s_wait_alu 0xfffe
+
+; cts_scale_unpack_bf6_f32
+clear_results
+v_cvt_scale_pk16_f32_bf6 v[16:31], v[64:66], s20
+checkpoint 819
+
+; cts_scale_unpack_bf6_f16_bf16
+clear_results
+v_cvt_scale_pk16_f16_bf6 v[16:23], v[64:66], s20
+v_cvt_scale_pk16_bf16_bf6 v[24:31], v[64:66], s20
+checkpoint 820
 
 .Lfinish:
 s_wait_storecnt 0

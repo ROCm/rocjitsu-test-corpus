@@ -252,10 +252,6 @@ if(CTS_HAS_RDNA3)
 endif()
 
 if(CTS_HAS_GFX1250)
-    fpsan_add_hip_test(fpsan_cvt_scalef32_pk_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/cvt_scalef32_pk_gfx1250_test.cpp")
-    fpsan_add_hip_test(fpsan_cvt_scale_unpack_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/cvt_scale_unpack_gfx1250_test.cpp")
     fpsan_add_hip_test(fpsan_wmma_16x16x4_gfx1250_test
         "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_16x16x4_gfx1250_test.cpp")
     fpsan_add_hip_test(fpsan_wmma_16x16x32_gfx1250_test
