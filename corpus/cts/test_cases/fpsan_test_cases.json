@@ -22,18 +22,6 @@
       "supported_targets": ["gfx950"]
     },
     {
-      "name": "fpsan_cvt_scalef32_mx_gfx950_test",
-      "supported_targets": ["gfx950"]
-    },
-    {
-      "name": "fpsan_cvt_scalef32_fp4_gfx950_test",
-      "supported_targets": ["gfx950"]
-    },
-    {
-      "name": "fpsan_cvt_scalef32_fp6_gfx950_test",
-      "supported_targets": ["gfx950"]
-    },
-    {
       "name": "fpsan_cvt_scalef32_fp8vec_gfx950_test",
       "supported_targets": ["gfx950"]
     },

@@ -1009,7 +1009,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 622592
+s_mul_i32 s12, s68, 629248
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -65250,6 +65250,224 @@ checkpoint 1214
 clear_results
 gh_float_reduce vcc, 950, 64
 checkpoint 1215
+
+; FP4 field selection, packed destination preservation, and scale direction.
+clear_results
+v_and_b32 v10, 15, v3
+v_lshl_or_b32 v10, v10, 4, v10
+v_cvt_scalef32_pk_f32_fp4 v[16:17], v10, 1.0
+v_cvt_scalef32_pk_f16_fp4 v18, v10, 1.0
+v_mov_b32 v10, 2
+v_mov_b32 v8, 8.0
+v_cvt_scalef32_pk_f32_fp4 v[20:21], v10, 4.0
+v_cvt_scalef32_pk_fp4_f32 v22, v8, 0, 2.0
+checkpoint 1216
+
+clear_results
+v_mov_b32 v10, 0x07654321
+v_cvt_scalef32_pk_f32_fp4 v[16:17], v10, 1.0
+v_cvt_scalef32_pk_f32_fp4 v[18:19], v10, 1.0 op_sel:[1,0,0]
+v_cvt_scalef32_pk_f32_fp4 v[20:21], v10, 1.0 op_sel:[0,1,0]
+v_cvt_scalef32_pk_f32_fp4 v[22:23], v10, 1.0 op_sel:[1,1,0]
+v_mov_b32 v8, 4.0
+v_mov_b32 v9, 6.0
+v_mov_b32 v24, 0xa5a5a5a5
+v_mov_b32 v28, 0xabcdef12
+v_cvt_scalef32_pk_fp4_f32 v24, v8, v9, 1.0
+v_cvt_scalef32_pk_fp4_f32 v28, v8, v9, 1.0
+v_mov_b32 v25, 0xa5a5a5a5
+v_mov_b32 v29, 0xabcdef12
+v_cvt_scalef32_pk_fp4_f32 v25, v8, v9, 1.0 op_sel:[0,0,1,0]
+v_cvt_scalef32_pk_fp4_f32 v29, v8, v9, 1.0 op_sel:[0,0,1,0]
+v_mov_b32 v26, 0xa5a5a5a5
+v_mov_b32 v30, 0xabcdef12
+v_cvt_scalef32_pk_fp4_f32 v26, v8, v9, 1.0 op_sel:[0,0,0,1]
+v_cvt_scalef32_pk_fp4_f32 v30, v8, v9, 1.0 op_sel:[0,0,0,1]
+v_mov_b32 v27, 0xa5a5a5a5
+v_mov_b32 v31, 0xabcdef12
+v_cvt_scalef32_pk_fp4_f32 v27, v8, v9, 1.0 op_sel:[0,0,1,1]
+v_cvt_scalef32_pk_fp4_f32 v31, v8, v9, 1.0 op_sel:[0,0,1,1]
+checkpoint 1217
+
+clear_results
+; All pairs of nonnegative FP4 values, one pair per lane.
+v_bfe_u32 v10, v3, 3, 3
+v_and_b32 v11, 7, v3
+v_lshl_or_b32 v10, v11, 4, v10
+v_cvt_scalef32_pk_f32_fp4 v[8:9], v10, 1.0
+v_mov_b32 v16, 0xa5a5a5a5
+v_cvt_scalef32_pk_fp4_f32 v16, v8, v9, 1.0
+s_mov_b32 s21, 0xdeadbeef
+v_cvt_scalef32_sr_pk_fp4_f32 v17, v[8:9], s21, 1.0
+checkpoint 1218
+
+; Visit all 64 FP6 and BF6 codes. Alternate the two 32-element blocks per lane.
+v_and_b32 v8, 1, v3
+v_cmp_eq_u32 vcc, 1, v8
+v_mov_b32 v8, 0x440c2040
+v_mov_b32 v9, 0x648e2860
+v_cndmask_b32 v80, v8, v9, vcc
+v_mov_b32 v8, 0xa2481c61
+v_mov_b32 v9, 0xaa689e69
+v_cndmask_b32 v81, v8, v9, vcc
+v_mov_b32 v8, 0x3ce34c2c
+v_mov_b32 v9, 0xbeeb6cae
+v_cndmask_b32 v82, v8, v9, vcc
+v_mov_b32 v8, 0x544d2450
+v_mov_b32 v9, 0x74cf2c70
+v_cndmask_b32 v83, v8, v9, vcc
+v_mov_b32 v8, 0xa6585d65
+v_mov_b32 v9, 0xae78df6d
+v_cndmask_b32 v84, v8, v9, vcc
+v_mov_b32 v8, 0x7de75c6d
+v_mov_b32 v9, 0xffef7cef
+v_cndmask_b32 v85, v8, v9, vcc
+s_mov_b32 s21, 0x3f800000
+v_cvt_scalef32_pk32_f32_fp6 v[96:127], v[80:85], s21
+.set .Lcts_reg, 96
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1219
+
+.set .Lcts_reg, 112
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1220
+
+v_cvt_scalef32_pk32_f32_bf6 v[96:127], v[80:85], s21
+.set .Lcts_reg, 96
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1221
+
+.set .Lcts_reg, 112
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1222
+
+v_mov_b32 v64, 0x00000000
+v_mov_b32 v65, 0x3e000000
+v_mov_b32 v66, 0x3e800000
+v_mov_b32 v67, 0x3ec00000
+v_mov_b32 v68, 0x3f000000
+v_mov_b32 v69, 0x3f200000
+v_mov_b32 v70, 0x3f400000
+v_mov_b32 v71, 0x3f600000
+v_mov_b32 v72, 0x3f800000
+v_mov_b32 v73, 0x3f900000
+v_mov_b32 v74, 0x3fa00000
+v_mov_b32 v75, 0x3fb00000
+v_mov_b32 v76, 0x3fc00000
+v_mov_b32 v77, 0x3fd00000
+v_mov_b32 v78, 0x3fe00000
+v_mov_b32 v79, 0x3ff00000
+v_mov_b32 v80, 0x40000000
+v_mov_b32 v81, 0x40100000
+v_mov_b32 v82, 0x40200000
+v_mov_b32 v83, 0x40300000
+v_mov_b32 v84, 0x40400000
+v_mov_b32 v85, 0x40500000
+v_mov_b32 v86, 0x40600000
+v_mov_b32 v87, 0x40700000
+v_mov_b32 v88, 0x40800000
+v_mov_b32 v89, 0x40900000
+v_mov_b32 v90, 0x40a00000
+v_mov_b32 v91, 0x40b00000
+v_mov_b32 v92, 0x40c00000
+v_mov_b32 v93, 0x40d00000
+v_mov_b32 v94, 0x40e00000
+v_mov_b32 v95, 0x40f00000
+clear_results
+v_cvt_scalef32_2xpk16_fp6_f32 v[16:21], v[64:79], v[80:95], s21
+v_and_b32 v8, 3, v3
+v_mov_b32 v9, 0x12345678
+v_cmp_eq_u32 vcc, 1, v8
+v_cndmask_b32 v9, v9, 0, vcc
+v_cmp_eq_u32 vcc, 2, v8
+v_cndmask_b32 v9, v9, -1, vcc
+v_cvt_scalef32_sr_pk32_fp6_f32 v[24:29], v[64:95], v9, 1.0
+v_mov_b32 v80, v24
+v_mov_b32 v81, v25
+v_mov_b32 v82, v26
+v_mov_b32 v83, v27
+v_mov_b32 v84, v28
+v_mov_b32 v85, v29
+v_cvt_scalef32_pk32_f32_fp6 v[96:127], v[24:29], s21
+checkpoint 1223
+
+.set .Lcts_reg, 96
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1224
+
+.set .Lcts_reg, 112
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1225
+
+s_mov_b32 s22, 0x40800000
+v_cvt_scalef32_pk32_f32_fp6 v[96:127], v[80:85], s22
+.set .Lcts_reg, 96
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1226
+
+.set .Lcts_reg, 112
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1227
+
+v_mov_b32 v64, 0x00000000
+v_mov_b32 v65, 0x3d800000
+v_mov_b32 v66, 0x3e000000
+v_mov_b32 v67, 0x3e400000
+v_mov_b32 v68, 0x3e800000
+v_mov_b32 v69, 0x3ea00000
+v_mov_b32 v70, 0x3ec00000
+v_mov_b32 v71, 0x3ee00000
+v_mov_b32 v72, 0x3f000000
+v_mov_b32 v73, 0x3f200000
+v_mov_b32 v74, 0x3f400000
+v_mov_b32 v75, 0x3f600000
+v_mov_b32 v76, 0x3f800000
+v_mov_b32 v77, 0x3fa00000
+v_mov_b32 v78, 0x3fc00000
+v_mov_b32 v79, 0x3fe00000
+v_mov_b32 v80, 0x40000000
+v_mov_b32 v81, 0x40200000
+v_mov_b32 v82, 0x40400000
+v_mov_b32 v83, 0x40600000
+v_mov_b32 v84, 0x40800000
+v_mov_b32 v85, 0x40a00000
+v_mov_b32 v86, 0x40c00000
+v_mov_b32 v87, 0x40e00000
+v_mov_b32 v88, 0x41000000
+v_mov_b32 v89, 0x41200000
+v_mov_b32 v90, 0x41400000
+v_mov_b32 v91, 0x41600000
+v_mov_b32 v92, 0x41800000
+v_mov_b32 v93, 0x41a00000
+v_mov_b32 v94, 0x41c00000
+v_mov_b32 v95, 0x41e00000
+clear_results
+v_cvt_scalef32_2xpk16_bf6_f32 v[16:21], v[64:79], v[80:95], s21
+checkpoint 1228
 
 .Lfinish:
 s_waitcnt 0
