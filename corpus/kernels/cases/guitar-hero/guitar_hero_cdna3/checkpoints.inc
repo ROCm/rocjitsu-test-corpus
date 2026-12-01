@@ -4,3 +4,6 @@
 "mfma_f16",
 "mfma_bf16",
 "mfma_fp8",
+"cts_math_f32",
+"cts_math_f64",
+"cts_math_f16",

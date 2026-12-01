@@ -94,10 +94,6 @@
       "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
     },
     {
-      "name": "fpsan_amdgcn_math_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
       "name": "fpsan_amdgcn_ldexp_test",
       "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
     },
@@ -196,10 +192,6 @@
     {
       "name": "fpsan_swmmac_16x16x64_16_gfx1250_test",
       "supported_targets": ["gfx1250"]
-    },
-    {
-      "name": "fpsan_amdgcn_math_extra_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
     },
     {
       "name": "fpsan_cvt_fp8_pk_test",

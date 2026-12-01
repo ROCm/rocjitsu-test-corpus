@@ -31,7 +31,7 @@ if("gfx1201" IN_LIST CMAKE_HIP_ARCHITECTURES)
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave32.o"
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave64.o"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4.hsaco"
-        DEPENDS guitar_hero_rdna4/guitar_hero_rdna4.s integer_reduction.inc
+        DEPENDS guitar_hero_rdna4/guitar_hero_rdna4.s integer_reduction.inc scalar_math.inc
         VERBATIM
     )
     add_custom_target(guitar_hero_rdna4_code_object
@@ -43,12 +43,12 @@ if("gfx1100" IN_LIST CMAKE_HIP_ARCHITECTURES)
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3.hsaco"
         BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3.o"
         COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=gfx1100
-            -mno-wavefrontsize64 -x assembler -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_rdna3/guitar_hero_rdna3.s"
+            -mno-wavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" -x assembler -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_rdna3/guitar_hero_rdna3.s"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3.o"
         COMMAND "${GUITAR_HERO_LLD}" -shared
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3.o"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3.hsaco"
-        DEPENDS guitar_hero_rdna3/guitar_hero_rdna3.s
+        DEPENDS guitar_hero_rdna3/guitar_hero_rdna3.s scalar_math.inc
         VERBATIM
     )
     add_custom_target(guitar_hero_rdna3_code_object
@@ -60,12 +60,12 @@ if("gfx942" IN_LIST CMAKE_HIP_ARCHITECTURES)
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna3.hsaco"
         BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna3.o"
         COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=gfx942
-            -mwavefrontsize64 -x assembler -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_cdna3/guitar_hero_cdna3.s"
+            -mwavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" -x assembler -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_cdna3/guitar_hero_cdna3.s"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna3.o"
         COMMAND "${GUITAR_HERO_LLD}" -shared
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna3.o"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna3.hsaco"
-        DEPENDS guitar_hero_cdna3/guitar_hero_cdna3.s
+        DEPENDS guitar_hero_cdna3/guitar_hero_cdna3.s scalar_math.inc
         VERBATIM
     )
     add_custom_target(guitar_hero_cdna3_code_object
@@ -77,12 +77,12 @@ if("gfx950" IN_LIST CMAKE_HIP_ARCHITECTURES)
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna4.hsaco"
         BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna4.o"
         COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=gfx950
-            -mwavefrontsize64 -x assembler -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_cdna4/guitar_hero_cdna4.s"
+            -mwavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" -x assembler -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_cdna4/guitar_hero_cdna4.s"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna4.o"
         COMMAND "${GUITAR_HERO_LLD}" -shared
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna4.o"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna4.hsaco"
-        DEPENDS guitar_hero_cdna4/guitar_hero_cdna4.s
+        DEPENDS guitar_hero_cdna4/guitar_hero_cdna4.s scalar_math.inc
         VERBATIM
     )
     add_custom_target(guitar_hero_cdna4_code_object
@@ -118,7 +118,7 @@ if("gfx1250" IN_LIST CMAKE_HIP_ARCHITECTURES)
         COMMAND "${GUITAR_HERO_LLD}" -shared
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna5.o"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_cdna5.hsaco"
-        DEPENDS guitar_hero_cdna5/guitar_hero_cdna5.s integer_reduction.inc
+        DEPENDS guitar_hero_cdna5/guitar_hero_cdna5.s integer_reduction.inc scalar_math.inc
         VERBATIM
     )
     add_custom_target(guitar_hero_cdna5_code_object

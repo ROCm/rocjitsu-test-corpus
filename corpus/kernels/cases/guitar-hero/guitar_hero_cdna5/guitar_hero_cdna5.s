@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 392192
+s_mul_i32 s12, ttmp9, 393728
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -62987,6 +62987,23 @@ s_wait_alu 0xf1fc
 v_mov_b32 v22, s26
 s_mov_b32 exec_lo, -1
 checkpoint 765
+
+.include "scalar_math.inc"
+
+; Checkpoint 766: cts_math_f32
+clear_results
+gh_math_f32 vcc_lo, 1250
+checkpoint 766
+
+; Checkpoint 767: cts_math_f64
+clear_results
+gh_math_f64 vcc_lo, 1250
+checkpoint 767
+
+; Checkpoint 768: cts_math_f16
+clear_results
+gh_math_f16 vcc_lo, 1250, .l
+checkpoint 768
 
 .Lfinish:
 s_wait_storecnt 0

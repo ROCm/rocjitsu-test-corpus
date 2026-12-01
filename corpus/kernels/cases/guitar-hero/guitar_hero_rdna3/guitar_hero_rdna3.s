@@ -1032,7 +1032,7 @@ s_load_b32 s11, s[0:1], 24
 s_waitcnt lgkmcnt(0)
 ; With two user SGPRs, gfx11 delivers workgroup id X in s2.
 ; Preserve it before the instruction sweep reuses the input registers.
-s_mul_i32 s12, s48, 328704
+s_mul_i32 s12, s48, 330240
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mul_lo_u32 v1, 0x2c9277b5, v0
@@ -24366,6 +24366,23 @@ s_nop 4
 v_mov_b32 v22, s26
 s_mov_b32 exec_lo, -1
 checkpoint 641
+
+.include "scalar_math.inc"
+
+; Checkpoint 642: cts_math_f32
+clear_results
+gh_math_f32 vcc_lo, 1100
+checkpoint 642
+
+; Checkpoint 643: cts_math_f64
+clear_results
+gh_math_f64 vcc_lo, 1100
+checkpoint 643
+
+; Checkpoint 644: cts_math_f16
+clear_results
+gh_math_f16 vcc_lo, 1100, .l
+checkpoint 644
 
 .Lfinish:
 s_waitcnt_vscnt null, 0

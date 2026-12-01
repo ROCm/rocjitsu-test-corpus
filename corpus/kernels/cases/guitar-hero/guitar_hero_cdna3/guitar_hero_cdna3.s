@@ -51,7 +51,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 3072
+s_mul_i32 s12, s68, 4608
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -142,6 +142,23 @@ checkpoint 4
 clear_results
 mfma_inputs v_mfma_f32_16x16x32_fp8_fp8, 0x40404040, 0x38384040
 checkpoint 5
+
+.include "scalar_math.inc"
+
+; Checkpoint 6: cts_math_f32
+clear_results
+gh_math_f32 vcc, 942
+checkpoint 6
+
+; Checkpoint 7: cts_math_f64
+clear_results
+gh_math_f64 vcc, 942
+checkpoint 7
+
+; Checkpoint 8: cts_math_f16
+clear_results
+gh_math_f16 vcc, 942
+checkpoint 8
 
 s_waitcnt 0
 s_endpgm

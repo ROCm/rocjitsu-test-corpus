@@ -1208,3 +1208,6 @@
 "trigger_waterfall_broadcast",
 "trigger_unbound_raw_buffer",
 "trigger_scalar_relative_high_offset",
+"cts_math_f32",
+"cts_math_f64",
+"cts_math_f16",
