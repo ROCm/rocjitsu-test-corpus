@@ -1458,6 +1458,40 @@ v_cvt_pk_u8_f32 v18, v10, v11, v12
 fold_results
 .endm
 
+.macro gh_cts_sat_pack i16, i8, u8
+clear_results
+v_mov_b32 v8, \i16
+v_mov_b32 v9, \i8
+v_mov_b32 v10, \u8
+v_sat_pk_u8_i16 v16.l, v8
+v_sat_pk4_i4_i8 v17.l, v9
+v_sat_pk4_u4_u8 v18.l, v10
+fold_results
+.endm
+
+; Packed permutations concatenate SRC0 above SRC1.
+.macro gh_cts_packed_permute b4lo,b4hi,b6lo,b6mid,b6hi,b8lo,b8mid0,b8mid1,b8hi,sello,selhi
+clear_results
+v_mov_b32 v14, \sello
+v_mov_b32 v15, \selhi
+v_mov_b32 v8, \b4lo
+v_mov_b32 v9, \b4hi
+v_perm_pk16_b4_u4 v[16:17], v9, v8, v[14:15]
+v_nop
+v_mov_b32 v8, \b6lo
+v_mov_b32 v9, \b6mid
+v_mov_b32 v10, \b6hi
+v_perm_pk16_b6_u4 v[18:20], v10, v[8:9], v[14:15]
+v_nop
+v_mov_b32 v8, \b8lo
+v_mov_b32 v9, \b8mid0
+v_mov_b32 v10, \b8mid1
+v_mov_b32 v11, \b8hi
+v_perm_pk16_b8_u4 v[24:27], v[10:11], v[8:9], v[14:15]
+v_nop
+fold_results
+.endm
+
 .macro gh_cts_bfe a, b, c
 clear_results
 v_mov_b32 v8, \a
@@ -1893,6 +1927,18 @@ gh_cts_pack_f32 0xbe800000, 0x3e800000, 0x42fe0000, 0x00000002, 0xaabbccdd
 gh_cts_pack_f32 0xbf000000, 0x3f000000, 0x437f0000, 0x00000003, 0x01020304
 gh_cts_pack_f32 0x3f000000, 0x3e800000, 0xbf800000, 0x00000000, 0xffffffff
 gh_cts_pack_f32 0xbe800000, 0xbf000000, 0x43820000, 0x00000003, 0x00000000
+
+gh_cts_sat_pack 0x00000000, 0x00000000, 0x00000000
+gh_cts_sat_pack 0x0001ffff, 0x01ff08f8, 0x010f10ff
+gh_cts_sat_pack 0x00ff0100, 0x7f0780f9, 0x7f0e0f10
+gh_cts_sat_pack 0x7fff8000, 0x807f10ef, 0xff10200a
+gh_cts_sat_pack 0x80017ffe, 0xf80708f7, 0x0f00010e
+
+gh_cts_packed_permute 0x01234567, 0x89abcdef, 0x01234567, 0x89abcdef, 0xfedcba98, 0x01234567, 0x89abcdef, 0x76543210, 0xfedcba98, 0x76543210, 0xfedcba98
+gh_cts_packed_permute 0x89abcdef, 0x01234567, 0xdeadbeef, 0x13579bdf, 0x2468ace0, 0x00112233, 0x44556677, 0x8899aabb, 0xccddeeff, 0x00000000, 0xffffffff
+gh_cts_packed_permute 0xfedcba98, 0x76543210, 0xffffffff, 0x00000000, 0xaaaaaaaa, 0xffffffff, 0x00000000, 0xaaaaaaaa, 0x55555555, 0x01234567, 0x89abcdef
+gh_cts_packed_permute 0x80000001, 0x10000008, 0x80000001, 0x00000002, 0x10000008, 0x80000001, 0x00000002, 0x00000004, 0x10000008, 0x0000f870, 0x0123456f
+
 checkpoint 6
 
 
