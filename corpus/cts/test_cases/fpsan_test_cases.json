@@ -2,10 +2,6 @@
   "collection": "fpsan",
   "cases": [
     {
-      "name": "fpsan_mfma_cdna3_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
       "name": "fpsan_smfmac_cdna3_test",
       "supported_targets": ["gfx942"]
     },
@@ -208,58 +204,6 @@
     {
       "name": "fpsan_swmmac_gfx12_w64_fp8_bf8bf8_test",
       "supported_targets": ["gfx1201"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_f16_16x16x4_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_f16_wide_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_f16_32x32x4_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_f16_4x4x4_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_bf16_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_bf16_16x16x4_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_bf16_wide_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_bf16_32x32x4_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_bf16_4x4x4_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_fp8_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_fp8_16x16x32_bf8_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_fp8_32x32x16_fp8_test",
-      "supported_targets": ["gfx942"]
-    },
-    {
-      "name": "fpsan_mfma_cdna3_fp8_32x32x16_bf8_test",
-      "supported_targets": ["gfx942"]
     },
     {
       "name": "fpsan_mfma_gfx950_scaled_test",

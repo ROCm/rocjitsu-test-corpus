@@ -51,7 +51,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 12288
+s_mul_i32 s12, s68, 22528
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -279,6 +279,136 @@ checkpoint 22
 gh_mfma_f32 v_mfma_f32_32x32x4_xf32, 16, v[8:9], v[10:11]
 gh_mfma_f32_result 72, 16
 checkpoint 23
+
+; Exact lane- and element-dependent values for the packed input formats.
+.macro gh_mfma_pair element
+v_lshrrev_b32 v12, 3, v3
+v_add_u32 v12, v12, v3
+v_add_u32 v8, 5*(\element), v12
+v_add_u32 v9, 5*(\element+1), v12
+v_and_b32 v8, 15, v8
+v_and_b32 v9, 15, v9
+v_sub_u32 v8, v8, 7
+v_sub_u32 v9, v9, 7
+v_cvt_f32_i32 v8, v8
+v_cvt_f32_i32 v9, v9
+
+v_lshrrev_b32 v12, 2, v3
+v_mad_u32_u24 v12, v3, 3, v12
+v_add_u32 v10, 7*(\element), v12
+v_add_u32 v11, 7*(\element+1), v12
+v_and_b32 v10, 15, v10
+v_and_b32 v11, 15, v11
+v_sub_u32 v10, v10, 8
+v_sub_u32 v11, v11, 8
+v_cvt_f32_i32 v10, v10
+v_cvt_f32_i32 v11, v11
+.endm
+
+; Keep both F16 and BF16 encodings of the first four input elements.
+.irp pair,0,1
+gh_mfma_pair 2*\pair
+v_cvt_pkrtz_f16_f32 v[40+\pair], v8, v9
+v_cvt_pkrtz_f16_f32 v[42+\pair], v10, v11
+v_lshrrev_b32 v8, 16, v8
+v_and_b32 v9, 0xffff0000, v9
+v_or_b32 v[44+\pair], v8, v9
+v_lshrrev_b32 v10, 16, v10
+v_and_b32 v11, 0xffff0000, v11
+v_or_b32 v[46+\pair], v10, v11
+.endr
+
+; gfx942 encodes FP8 and BF8 using the FNUZ forms.
+.irp word,0,1
+gh_mfma_pair 4*\word
+v_cvt_pk_fp8_f32 v[48+\word], v8, v9
+v_cvt_pk_fp8_f32 v[50+\word], v10, v11
+v_cvt_pk_bf8_f32 v[52+\word], v8, v9
+v_cvt_pk_bf8_f32 v[54+\word], v10, v11
+gh_mfma_pair 4*\word+2
+v_cvt_pk_fp8_f32 v[48+\word], v8, v9 op_sel:[0,0,1]
+v_cvt_pk_fp8_f32 v[50+\word], v10, v11 op_sel:[0,0,1]
+v_cvt_pk_bf8_f32 v[52+\word], v8, v9 op_sel:[0,0,1]
+v_cvt_pk_bf8_f32 v[54+\word], v10, v11 op_sel:[0,0,1]
+.endr
+
+gh_mfma_f32 v_mfma_f32_4x4x4_16b_f16, 4, v[40:41], v[42:43]
+gh_mfma_f32_result 72, 4
+checkpoint 24
+
+gh_mfma_f32 v_mfma_f32_16x16x4_4b_f16, 16, v[40:41], v[42:43]
+gh_mfma_f32_result 72, 16
+checkpoint 25
+
+gh_mfma_f32 v_mfma_f32_16x16x16_f16, 4, v[40:41], v[42:43]
+gh_mfma_f32_result 72, 4
+checkpoint 26
+
+gh_mfma_f32 v_mfma_f32_32x32x4_2b_f16, 32, v[40:41], v[42:43]
+gh_mfma_f32_result 72, 16
+checkpoint 27
+
+gh_mfma_f32_result 88, 16
+checkpoint 28
+
+gh_mfma_f32 v_mfma_f32_32x32x8_f16, 16, v[40:41], v[42:43]
+gh_mfma_f32_result 72, 16
+checkpoint 29
+
+gh_mfma_f32 v_mfma_f32_4x4x4_16b_bf16, 4, v[44:45], v[46:47]
+gh_mfma_f32_result 72, 4
+checkpoint 30
+
+gh_mfma_f32 v_mfma_f32_16x16x4_4b_bf16, 16, v[44:45], v[46:47]
+gh_mfma_f32_result 72, 16
+checkpoint 31
+
+gh_mfma_f32 v_mfma_f32_16x16x16_bf16, 4, v[44:45], v[46:47]
+gh_mfma_f32_result 72, 4
+checkpoint 32
+
+gh_mfma_f32 v_mfma_f32_32x32x4_2b_bf16, 32, v[44:45], v[46:47]
+gh_mfma_f32_result 72, 16
+checkpoint 33
+
+gh_mfma_f32_result 88, 16
+checkpoint 34
+
+gh_mfma_f32 v_mfma_f32_32x32x8_bf16, 16, v[44:45], v[46:47]
+gh_mfma_f32_result 72, 16
+checkpoint 35
+
+gh_mfma_f32 v_mfma_f32_16x16x32_fp8_fp8, 4, v[48:49], v[50:51]
+gh_mfma_f32_result 72, 4
+checkpoint 36
+
+gh_mfma_f32 v_mfma_f32_16x16x32_fp8_bf8, 4, v[48:49], v[54:55]
+gh_mfma_f32_result 72, 4
+checkpoint 37
+
+gh_mfma_f32 v_mfma_f32_16x16x32_bf8_fp8, 4, v[52:53], v[50:51]
+gh_mfma_f32_result 72, 4
+checkpoint 38
+
+gh_mfma_f32 v_mfma_f32_16x16x32_bf8_bf8, 4, v[52:53], v[54:55]
+gh_mfma_f32_result 72, 4
+checkpoint 39
+
+gh_mfma_f32 v_mfma_f32_32x32x16_fp8_fp8, 16, v[48:49], v[50:51]
+gh_mfma_f32_result 72, 16
+checkpoint 40
+
+gh_mfma_f32 v_mfma_f32_32x32x16_fp8_bf8, 16, v[48:49], v[54:55]
+gh_mfma_f32_result 72, 16
+checkpoint 41
+
+gh_mfma_f32 v_mfma_f32_32x32x16_bf8_fp8, 16, v[52:53], v[50:51]
+gh_mfma_f32_result 72, 16
+checkpoint 42
+
+gh_mfma_f32 v_mfma_f32_32x32x16_bf8_bf8, 16, v[52:53], v[54:55]
+gh_mfma_f32_result 72, 16
+checkpoint 43
 
 s_waitcnt 0
 s_endpgm

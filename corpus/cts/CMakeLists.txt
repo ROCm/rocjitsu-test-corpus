@@ -283,34 +283,6 @@ if(CTS_HAS_CDNA4)
 endif()
 
 if(CTS_HAS_CDNA3)
-    fpsan_add_hip_test(fpsan_mfma_cdna3_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_f16_16x16x4_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_f16_16x16x4_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_f16_wide_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_f16_wide_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_f16_32x32x4_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_f16_32x32x4_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_f16_4x4x4_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_f16_4x4x4_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_bf16_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_bf16_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_bf16_16x16x4_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_bf16_16x16x4_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_bf16_wide_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_bf16_wide_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_bf16_32x32x4_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_bf16_32x32x4_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_bf16_4x4x4_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_bf16_4x4x4_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_fp8_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_fp8_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_fp8_16x16x32_bf8_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_fp8_16x16x32_bf8_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_fp8_32x32x16_fp8_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_fp8_32x32x16_fp8_test.cpp")
-    fpsan_add_hip_test(fpsan_mfma_cdna3_fp8_32x32x16_bf8_test
-        "${CTS_TEST_CASES_DIR}/cdna3/fpsan/mfma_cdna3_fp8_32x32x16_bf8_test.cpp")
     fpsan_add_hip_test(fpsan_smfmac_cdna3_test
         "${CTS_TEST_CASES_DIR}/cdna3/fpsan/smfmac_cdna3_test.cpp")
 endif()
