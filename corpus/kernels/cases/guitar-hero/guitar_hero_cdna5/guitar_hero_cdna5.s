@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 394752
+s_mul_i32 s12, ttmp9, 397824
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63014,6 +63014,140 @@ checkpoint 769
 clear_results
 gh_ldexp_f64 vcc_lo
 checkpoint 770
+
+; Each block word carries the original CTS lane and slot coordinates.
+.macro gh_block_data tag
+v_mul_lo_u32 v10, 0x00010101, v3
+v_xor_b32 v10, 0x41000000, v10
+.set .Lslot\@, 0
+.rept 32
+v_xor_b32 v[96+.Lslot\@], (.Lslot\@*0x0103070b) ^ \tag, v10
+.set .Lslot\@, .Lslot\@+1
+.endr
+.endm
+
+.macro gh_block_registers value
+.set .Lreg\@, 96
+.rept 32
+v_mov_b32 v[.Lreg\@], \value
+.set .Lreg\@, .Lreg\@+1
+.endr
+.endm
+
+.macro gh_block_results offset
+.set .Lreg\@, 16
+.rept 16
+v_mov_b32 v[.Lreg\@], v[80+\offset+.Lreg\@]
+.set .Lreg\@, .Lreg\@+1
+.endr
+.endm
+
+; The 4 KiB workspace fits one 32-lane wave at 128 bytes per lane.
+; Wait for both waves to finish earlier uses before reusing it.
+s_wait_storecnt 0
+s_barrier_signal -1
+s_barrier_wait -1
+s_load_b64 s[14:15], s[0:1], 32
+s_wait_kmcnt 0
+s_lshl_b32 s12, ttmp9, 12
+s_wait_alu 0xfffe
+s_add_u32 s14, s14, s12
+s_addc_u32 s15, s15, 0
+v_lshlrev_b32 v54, 7, v3
+s_wait_alu 0xfffe
+v_add_co_u32 v52, vcc_lo, s14, v54
+s_wait_alu 0xfffd
+v_add_co_ci_u32 v53, vcc_lo, s15, 0, vcc_lo
+v_readfirstlane_b32 s16, v0
+s_wait_alu 0xf1ff
+
+; Checkpoints 771-772: sparse global load, including all destination holes.
+gh_block_registers 0xa5c39e71
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lblock_load_done
+gh_block_data 0
+.set .Lword, 0
+.rept 8
+global_store_b128 v54, v[96+.Lword:99+.Lword], s[14:15] offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_storecnt 0
+gh_block_registers 0xa5c39e71
+s_mov_b32 m0, 0x80018089
+s_wait_alu 0xfffe
+global_load_block v[96:127], v[52:53], off
+s_wait_loadcnt 0
+.Lblock_load_done:
+gh_block_results 0
+checkpoint 771
+gh_block_results 16
+checkpoint 772
+
+; Checkpoints 773-774: sparse global store into independently initialized canaries.
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lblock_store_done
+gh_block_registers 0xa5c39e71
+.set .Lword, 0
+.rept 8
+global_store_b128 v54, v[96+.Lword:99+.Lword], s[14:15] offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_storecnt 0
+gh_block_data 0x77777777
+s_mov_b32 m0, 0x80018089
+s_wait_alu 0xfffe
+global_store_block v[52:53], v[96:127], off
+s_wait_storecnt 0
+.set .Lword, 0
+.rept 8
+global_load_b128 v[96+.Lword:99+.Lword], v54, s[14:15] offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_loadcnt 0
+.Lblock_store_done:
+gh_block_results 0
+checkpoint 773
+gh_block_results 16
+checkpoint 774
+
+; Guitar Hero's scratch frame has 16 DWORDs. Use the low bits of the
+; original masks here. The execution harness checks the full masks.
+gh_block_data 0x33333333
+.set .Lword, 0
+.rept 4
+scratch_store_b128 off, v[96+.Lword:99+.Lword], off offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_storecnt 0
+gh_block_registers 0xa5c39e71
+s_mov_b32 m0, 0x8089
+s_wait_alu 0xfffe
+scratch_load_block v[96:127], off, off
+s_wait_loadcnt 0
+gh_block_results 0
+checkpoint 775
+
+gh_block_registers 0xa5c39e71
+.set .Lword, 0
+.rept 4
+scratch_store_b128 off, v[96+.Lword:99+.Lword], off offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_storecnt 0
+gh_block_data 0x55555555
+s_mov_b32 m0, 0x0412
+s_wait_alu 0xfffe
+scratch_store_block off, v[96:127], off
+s_wait_storecnt 0
+.set .Lword, 0
+.rept 4
+scratch_load_b128 v[96+.Lword:99+.Lword], off, off offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_loadcnt 0
+s_mov_b32 m0, 0
+gh_block_results 0
+checkpoint 776
 
 .Lfinish:
 s_wait_storecnt 0
