@@ -1009,7 +1009,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 629248
+s_mul_i32 s12, s68, 632320
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -65468,6 +65468,70 @@ v_mov_b32 v95, 0x41e00000
 clear_results
 v_cvt_scalef32_2xpk16_bf6_f32 v[16:21], v[64:79], v[80:95], s21
 checkpoint 1228
+
+; Unpack all scalar FP8 and BF8 codes, preserving finite high-exponent values.
+.macro gh_cdna4_fp8_decode base
+clear_results
+v_add_u32 v8, \base, v3
+v_cvt_f32_fp8_e32 v16, v8
+v_cvt_f32_bf8_e32 v17, v8
+v_mov_b32 v9, 3
+v_mov_b32 v10, 0x7fc00000
+v_cmp_class_f32 vcc, v16, v9
+v_cndmask_b32 v16, v16, v10, vcc
+v_cmp_class_f32 vcc, v17, v9
+v_cndmask_b32 v17, v17, v10, vcc
+.endm
+
+gh_cdna4_fp8_decode 0
+checkpoint 1229
+gh_cdna4_fp8_decode 64
+checkpoint 1230
+gh_cdna4_fp8_decode 128
+checkpoint 1231
+gh_cdna4_fp8_decode 192
+checkpoint 1232
+
+; The original seeded pack pairs, exercised in both destination words.
+clear_results
+v_lshrrev_b32 v12, 2, v3
+gh_input_word v8, vcc, v12, 0x41dd1e2e, 0xf1221332, 0xd4043dd2, 0x2f13f312, 0xc310dc10, 0xdf21feff, 0xf2f41d1d, 0x0d20e04d, 0x312cf3c2, 0x334e42df, 0x13f4332e, 0xdccdee2c, 0xfdd4cd40, 0x30312ec2, 0xf31ccdce, 0x2dccf13c
+v_and_b32 v13, 3, v3
+v_lshlrev_b32 v13, 3, v13
+v_lshrrev_b32 v8, v13, v8
+v_bfe_i32 v9, v8, 4, 4
+v_bfe_i32 v8, v8, 0, 4
+v_cvt_f32_i32 v8, v8
+v_cvt_f32_i32 v9, v9
+v_cvt_pk_fp8_f32 v16, v8, v9
+v_cvt_pk_fp8_f32 v17, v8, v9 op_sel:[0,0,1]
+v_cvt_pk_bf8_f32 v18, v8, v9
+v_cvt_pk_bf8_f32 v19, v8, v9 op_sel:[0,0,1]
+v_cvt_pk_f32_fp8_e32 v[20:21], v16
+v_cvt_pk_f32_fp8_sdwa v[22:23], v17 src0_sel:WORD_1
+v_cvt_pk_f32_bf8_e32 v[24:25], v18
+v_cvt_pk_f32_bf8_sdwa v[26:27], v19 src0_sel:WORD_1
+checkpoint 1233
+
+; The single-input sequence restarts at the default seed.
+clear_results
+gh_input_word v8, vcc, v12, 0x01fe02fe, 0x0401fdfd, 0x01030302, 0xff010202, 0x03fdfd02, 0xfd040004, 0xff030102, 0x02ff0103, 0xfdfc0100, 0xfc030100, 0xfffeffff, 0xfdff0201, 0x01fd01fd, 0xff02ff04, 0xfe0004fd, 0x00fd0200
+v_bfe_i32 v8, v8, v13, 8
+v_cvt_f32_i32 v8, v8
+v_add_u32 v9, 0x1234, v3
+v_cvt_sr_fp8_f32 v16, v8, v9
+v_cvt_sr_bf8_f32 v17, v8, v9
+v_cvt_f32_fp8 v18, v16
+v_cvt_f32_bf8 v19, v17
+v_cvt_sr_fp8_f32 v10, v8, 0
+v_cvt_sr_bf8_f32 v11, v8, 0
+v_cvt_scalef32_f32_fp8 v20, v10, 4.0
+v_cvt_scalef32_f32_bf8 v21, v11, 4.0
+v_cvt_scalef32_pk_fp8_f32 v22, v8, 0, 2.0
+v_cvt_scalef32_pk_bf8_f32 v23, v8, 0, 2.0
+v_cvt_scalef32_f32_fp8 v24, v22, 2.0
+v_cvt_scalef32_f32_bf8 v25, v23, 2.0
+checkpoint 1234
 
 .Lfinish:
 s_waitcnt 0
