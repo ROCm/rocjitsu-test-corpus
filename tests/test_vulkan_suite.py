@@ -34,6 +34,11 @@ def qpa(status="Pass", name=NAME, device_id="0x7448"):
             "6630ad4abf9a2e737651fb509c327515f7f1e61a961b0c47a8f98f08263ac34b",
         ),
         (
+            "gfx1151",
+            589,
+            "6630ad4abf9a2e737651fb509c327515f7f1e61a961b0c47a8f98f08263ac34b",
+        ),
+        (
             "gfx1201",
             565,
             "0e3b94b715130f9ccde66b9fce11632fcf4ee8b78bd6b8c7781f111731c84e17",
@@ -97,12 +102,15 @@ def test_compute_only_collection_keeps_full_unsupported_inventory():
 
 
 def test_unsupported_target_fails_collection():
-    with pytest.raises(ValueError, match="gfx1100 and gfx1201"):
+    with pytest.raises(
+        ValueError, match="Vulkan CTS supports only gfx1100, gfx1151, gfx1201"
+    ):
         vulkan.discover(TargetSpec("gfx1250"), [])
 
 
 @pytest.mark.parametrize(
-    "target,device_id", [("gfx1100", "0x7448"), ("gfx1201", "0x7551")]
+    "target,device_id",
+    [("gfx1100", "0x7448"), ("gfx1151", "0x1586"), ("gfx1201", "0x7551")],
 )
 def test_expected_results(target, device_id):
     assert vulkan.check_result(qpa(device_id=device_id), NAME, target, False) == "Pass"

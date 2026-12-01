@@ -1,21 +1,23 @@
 # Vulkan compute and buffer CTS
 
 This opt-in `vulkan` suite runs an exact selection from Khronos VK-GL-CTS at
-`93bca01861b0e3ef3c387027a9791e6d065f900c`. It covers RDNA3 (`gfx1100`, W7900)
-and RDNA4 (`gfx1201`, R9700). It is separate from the HIP `cts` suite.
+`93bca01861b0e3ef3c387027a9791e6d065f900c`. It covers RDNA3 (`gfx1100`, W7900),
+RDNA3.5 (`gfx1151`, Radeon 8060S), and RDNA4 (`gfx1201`, R9700). It is separate
+from the HIP `cts` suite.
 
 The checked-in lists come from the compute/buffer qualification accompanying
 ROCm/rocm-systems #11939, #11941 and #11942:
 
 - `compute.txt`: 747 selected buffer compute, subgroup, SPIR-V and memory-model
-  cases that passed on both physical devices.
+  cases that passed on all three physical devices.
 - `texel-buffer.txt`: 2,543 buffer load/store/atomic cases. These use the buffer
   instruction path despite their upstream `dEQP-VK.image.*` names.
 - `unsupported-gfx*.txt`: `*` patterns for cases reported as `NotSupported` on the
-  physical target with Mesa RADV 25.2.8 and libdrm 2.4.125 (589 on RDNA3; 565 on
-  RDNA4), expanded only against `compute.txt` and `texel-buffer.txt`. Patterns
-  matching no selected cases are rejected. Unit tests check the count and digest
-  of each expanded set against the original exact hardware baseline.
+  physical target with Mesa RADV 25.2.8 and libdrm 2.4.125. RDNA3 and RDNA3.5
+  have the same 589 unsupported cases. RDNA4 has 565. The adapter expands
+  patterns against `compute.txt` and `texel-buffer.txt` and rejects any pattern
+  with zero matches. Unit tests check the count and digest of each expanded set
+  against the exact hardware baseline.
 - `smoke.txt`: ten representative compute and texel-buffer cases.
 - `stress.txt`: twelve maximum-workgroup/LDS cases for separate timing and
   optional selection with `--case stress`. `--case ci` selects the other 3,278.
@@ -39,10 +41,10 @@ An unexpected `NotSupported`, missing result, warning, crash or timeout fails.
 Known unsupported results are reported as pytest skips; a newly supported case
 must pass. With the recorded driver, expect:
 
-| Selection | RDNA3 | RDNA4 |
-| --- | --- | --- |
-| CI (3,278 cases) | 2,689 passes / 589 skips | 2,713 passes / 565 skips |
-| Full (3,290 cases) | 2,701 passes / 589 skips | 2,725 passes / 565 skips |
+| Selection | RDNA3 | RDNA3.5 | RDNA4 |
+| --- | --- | --- | --- |
+| CI (3,278 cases) | 2,689 passes / 589 skips | 2,689 passes / 589 skips | 2,713 passes / 565 skips |
+| Full (3,290 cases) | 2,701 passes / 589 skips | 2,701 passes / 589 skips | 2,725 passes / 565 skips |
 
 New names in `compute.txt` or `texel-buffer.txt` join `--case ci` unless they
 are also listed in `stress.txt`.
@@ -118,10 +120,10 @@ python -m pytest tests/test_corpus.py --suite vulkan --target gfx1100 \
 ```
 
 Some distributions name the ICD manifest `radeon_icd.x86_64.json` instead.
-The qualified devices are W7900 (`gfx1100`, PCI ID `0x7448`) and R9700
-(`gfx1201`, PCI ID `0x7551`). Replace `--target gfx1100` and the artifact paths
-with `gfx1201` for the latter. The target checks the result's device identity;
-it does not select a physical GPU. On a multi-GPU host, use Mesa's
+The qualified devices are W7900 (`gfx1100`, PCI ID `0x7448`), Radeon 8060S
+(`gfx1151`, PCI ID `0x1586`), and R9700 (`gfx1201`, PCI ID `0x7551`). Use the
+matching value in `--target` and the artifact paths. To select a physical GPU
+on a multi-GPU host, use Mesa's
 [`DRI_PRIME`](https://docs.mesa3d.org/envvars.html#envvar-DRI_PRIME), for example
 `DRI_PRIME='pci-0000_03_00_0!'` with your GPU's PCI address. The `!` exposes only
 that GPU to Vulkan. The adapter preserves device-selection environment variables.
