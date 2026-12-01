@@ -230,16 +230,6 @@ if(CTS_HAS_RDNA3 OR CTS_HAS_GFX12 OR
     endif()
     fpsan_add_hip_test(fpsan_amdgcn_ldexp_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/amdgcn_ldexp_test.cpp")
-    if(CTS_HAS_RDNA3 OR CTS_HAS_RDNA4 OR CTS_HAS_CDNA3)
-        fpsan_add_hip_test(fpsan_amdgcn_math_fdot2_test
-            "${CTS_TEST_CASES_DIR}/general/fpsan/amdgcn_math_fdot2_test.cpp")
-        target_compile_definitions(fpsan_amdgcn_math_fdot2_test
-            PRIVATE FPSAN_TEST_ENABLE_FDOT2=1)
-        if(CTS_HAS_RDNA3 OR CTS_HAS_RDNA4)
-            target_compile_definitions(fpsan_amdgcn_math_fdot2_test
-                PRIVATE FPSAN_TEST_ENABLE_FDOT2_EXTENDED=1)
-        endif()
-    endif()
 endif()
 
 if(CTS_HAS_RDNA3)

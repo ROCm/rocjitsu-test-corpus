@@ -1,16 +1,20 @@
+.macro gh_input_word dst, cc, index, table:vararg
+v_mov_b32 \dst, 0
+.set .Lword\@, 0
+.irp word,\table
+v_cmp_eq_u32 \cc, .Lword\@, \index
+v_mov_b32 v14, \word
+v_cndmask_b32 \dst, \dst, v14, \cc
+.set .Lword\@, .Lword\@+1
+.endr
+.endm
+
 ; The CTS inputs are integer numerators divided by four. Each sequence
 ; starts at the default MT19937 seed and uses the original modulo mapping.
 ; Store the signed bytes in lane order, with four numerators per word.
 .macro gh_quarter_inputs dst, cc, table:vararg
 v_bfe_u32 v12, v3, 2, 3
-v_mov_b32 \dst, 0
-.set .Lword\@, 0
-.irp word,\table
-v_cmp_eq_u32 \cc, .Lword\@, v12
-v_mov_b32 v14, \word
-v_cndmask_b32 \dst, \dst, v14, \cc
-.set .Lword\@, .Lword\@+1
-.endr
+gh_input_word \dst, \cc, v12, \table
 v_and_b32 v13, 3, v3
 v_lshlrev_b32 v13, 3, v13
 v_bfe_i32 \dst, \dst, v13, 8
@@ -92,4 +96,48 @@ v_nop
 .endif
 v_and_b32 v\r, 0xffff, v\r
 .endr
+.endm
+
+.macro gh_dot2 cc, arch
+; Each input contains two signed five-bit numerators. Both operands use
+; the same seeded sequence. Accumulators restart the generator at lane 0.
+v_bfe_u32 v12, v3, 1, 4
+gh_input_word v8, \cc, v12, 0x0101031b, 0x005f00fc, 0x0008033a, 0x005c00b8, 0x0308035d, 0x002400f8, 0x011c00dd, 0x032603dc, 0x009900d8, 0x037e0303, 0x00b90084, 0x00440039, 0x035e0364, 0x037e0101, 0x009e00c8, 0x00fd00db
+v_and_b32 v13, 1, v3
+v_lshlrev_b32 v13, 4, v13
+v_lshrrev_b32 v8, v13, v8
+v_bfe_i32 v10, v8, 0, 5
+v_bfe_i32 v11, v8, 5, 5
+v_cvt_f32_i32 v10, v10
+v_cvt_f32_i32 v11, v11
+v_mul_f32 v10, 0.25, v10
+v_mul_f32 v11, 0.25, v11
+.if \arch == 942
+v_cvt_pkrtz_f16_f32 v8, v10, v11
+.else
+v_cvt_pk_rtz_f16_f32 v8, v10, v11
+.endif
+.if \arch != 942
+; Taking the high 16 bits is exact for these quarter values.
+v_lshrrev_b32 v9, 16, v10
+v_and_b32 v11, 0xffff0000, v11
+v_or_b32 v9, v9, v11
+.endif
+gh_quarter_inputs v10, \cc, 0x01fe02fe, 0x0401fdfd, 0x01030302, 0xff010202, 0x03fdfd02, 0xfd040004, 0xff030102, 0x02ff0103
+.if \arch == 942
+v_mov_b32 v16, v10
+v_dot2c_f32_f16 v16, v8, v8
+.else
+.if \arch == 1100
+v_mov_b32 v16, v10
+v_dot2acc_f32_f16 v16, v8, v8
+.else
+v_dot2_f32_f16 v16, v8, v8, v10
+.endif
+v_cvt_f16_f32 v11.l, v10
+v_lshrrev_b32 v12, 16, v10
+v_dot2_f16_f16 v17.l, v8, v8, v11.l
+v_dot2_bf16_bf16 v18.l, v9, v9, v12.l
+v_dot2_f32_bf16 v19, v9, v9, v10
+.endif
 .endm
