@@ -1636,6 +1636,38 @@ s_endpgm
 .Lcontinue\@:
 .endm
 
+; Fixed operand cases from the integer CTS.
+.macro gh_cts_bfe a, b, c
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_bfe_u32 v16, v8, v9, v10
+v_bfe_i32 v17, v8, v9, v10
+fold_results
+.endm
+
+.macro gh_cts_lerp a, b, c
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_lerp_u8 v16, v8, v9, v10
+v_xor_b32 v17, v16, v1
+fold_results
+.endm
+
+.macro gh_cts_bit_permute a, b, c
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_alignbit_b32 v16, v8, v9, v10
+v_alignbyte_b32 v17, v8, v9, v10
+v_perm_b32 v18, v8, v9, v10
+fold_results
+.endm
+
 .macro sweep_inputs kind
 .ifc \kind,half
 v_cvt_f16_f32 v8, v4
@@ -1723,6 +1755,38 @@ v_max3_u32 v29, v1, v2, v0
 v_med3_i32 v30, v1, v2, v0
 v_add3_u32 v31, v1, v2, v0
 masked_end 0
+gh_cts_bfe 0xf0e1d2c3, 0, 8
+gh_cts_bfe 0x8abc0ff0, 4, 12
+gh_cts_bfe 0x80010000, 16, 16
+gh_cts_bfe 0x87654321, 0, 31
+gh_cts_bfe 0x12345678, 8, 0
+gh_cts_bfe 0x80000000, 31, 1
+gh_cts_bfe 0x7fffffff, 27, 5
+gh_cts_bfe 0x0000f000, 12, 4
+gh_cts_bfe 0xf0e1d2c3, 32, 8
+gh_cts_bfe 0xf0e1d2c3, 33, 8
+gh_cts_bfe 0x80000001, 0, 32
+gh_cts_bfe 0x80000001, 0, 33
+gh_cts_bfe 0x80000002, 32, 33
+
+gh_cts_lerp 0x00112233, 0xffeeddcc, 0x01000100
+gh_cts_lerp 0x7f80fe01, 0x801001ff, 0x00010100
+gh_cts_lerp 0x10203040, 0x11213141, 0xffffffff
+gh_cts_lerp 0xffffffff, 0x00000000, 0x01010101
+gh_cts_lerp 0x01030507, 0x02040608, 0x00000000
+gh_cts_lerp 0x000102fe, 0xfffefd01, 0x01000001
+gh_cts_lerp 0x89abcdef, 0x76543210, 0x10101010
+gh_cts_lerp 0x80808080, 0x7f7f7f7f, 0x01000100
+
+gh_cts_bit_permute 0x01234567, 0x89abcdef, 0x00010203
+gh_cts_bit_permute 0x00112233, 0x44556677, 0x07060504
+gh_cts_bit_permute 0xff00aa55, 0x807f0102, 0x08090a0b
+gh_cts_bit_permute 0x10203040, 0x50607080, 0x0d0c0700
+gh_cts_bit_permute 0x7f80aa55, 0x807f0102, 0x0f0e0d0c
+gh_cts_bit_permute 0xdeadbeef, 0x12345678, 5
+gh_cts_bit_permute 0x00000000, 0xffffffff, 31
+gh_cts_bit_permute 0xf0e1d2c3, 0xb4a59687, 7
+gh_cts_bit_permute 0x13579bdf, 0x2468ace0, 0x04050607
 checkpoint 0
 
 
