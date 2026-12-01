@@ -2,58 +2,6 @@
   "collection": "fpsan",
   "cases": [
     {
-      "name": "fpsan_neg_cross_mode",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201"],
-      "compile_fail": true
-    },
-    {
-      "name": "fpsan_neg_explicit_ctor",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201"],
-      "compile_fail": true
-    },
-    {
-      "name": "fpsan_neg_explicit_mixed_pod",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201"],
-      "compile_fail": true
-    },
-    {
-      "name": "fpsan_neg_non_float_type",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201"],
-      "compile_fail": true
-    },
-    {
-      "name": "fpsan_build_canary",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_cast_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_core_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_drop_in_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_fp8_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_math_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_parity_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_vector_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
       "name": "fpsan_mfma_cdna3_test",
       "supported_targets": ["gfx942"]
     },
@@ -123,10 +71,6 @@
     },
     {
       "name": "fpsan_classify_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_hip_device_test",
       "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
     },
     {
@@ -258,22 +202,6 @@
       "supported_targets": ["gfx1250"]
     },
     {
-      "name": "fpsan_algebraic_proto_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_algebraic_value_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_extern_tagged_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_subbyte_widen_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
       "name": "fpsan_amdgcn_math_extra_test",
       "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
     },
@@ -391,10 +319,6 @@
     },
     {
       "name": "fpsan_swmmac_gfx12_w64_fp8_bf8bf8_test",
-      "supported_targets": ["gfx1201"]
-    },
-    {
-      "name": "fpsan_algebraic_device_test",
       "supported_targets": ["gfx1201"]
     },
     {

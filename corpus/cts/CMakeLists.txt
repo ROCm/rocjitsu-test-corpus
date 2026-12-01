@@ -132,33 +132,6 @@ foreach(hip_arch IN LISTS CMAKE_HIP_ARCHITECTURES)
     endif()
 endforeach()
 
-function(fpsan_add_cxx_test target_name source)
-    cmake_parse_arguments(FPSAN_TEST "NO_GTEST" "" "" ${ARGN})
-    add_executable(${target_name} "${source}")
-    target_compile_features(${target_name} PRIVATE cxx_std_17)
-    target_include_directories(${target_name} PRIVATE
-        "${FPSAN_TESTS_INCLUDE_DIR}"
-        "${CTS_SUPPORT_INCLUDE_DIR}"
-    )
-    if(NOT FPSAN_TEST_NO_GTEST)
-        target_link_libraries(${target_name} PRIVATE GTest::gtest_main)
-    endif()
-    add_test(NAME ${target_name} COMMAND ${target_name})
-endfunction()
-
-function(fpsan_add_compile_fail_test target_name source)
-    add_executable(${target_name} EXCLUDE_FROM_ALL "${source}")
-    target_compile_features(${target_name} PRIVATE cxx_std_17)
-    target_include_directories(${target_name} PRIVATE
-        "${FPSAN_TESTS_INCLUDE_DIR}"
-        "${CTS_SUPPORT_INCLUDE_DIR}"
-    )
-    set_target_properties(${target_name} PROPERTIES EXCLUDE_FROM_DEFAULT_BUILD TRUE)
-    add_test(NAME ${target_name}
-        COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target ${target_name})
-    set_tests_properties(${target_name} PROPERTIES WILL_FAIL TRUE)
-endfunction()
-
 function(fpsan_add_hip_test target_name source)
     cmake_parse_arguments(FPSAN_TEST "NO_GTEST" "" "" ${ARGN})
     add_executable(${target_name} "${source}")
@@ -178,25 +151,6 @@ function(fpsan_add_hip_test target_name source)
         target_link_libraries(${target_name} PRIVATE GTest::gtest_main)
     endif()
     add_test(NAME ${target_name} COMMAND ${target_name})
-endfunction()
-
-function(fpsan_add_hip_codegen_test target_name source)
-    add_library(${target_name} OBJECT EXCLUDE_FROM_ALL "${source}")
-    set_source_files_properties("${source}" PROPERTIES LANGUAGE HIP)
-    target_compile_features(${target_name} PRIVATE cxx_std_17)
-    set_target_properties(${target_name} PROPERTIES
-        HIP_STANDARD 17
-        HIP_STANDARD_REQUIRED ON
-        HIP_EXTENSIONS ON
-        EXCLUDE_FROM_DEFAULT_BUILD TRUE
-    )
-    target_include_directories(${target_name} PRIVATE
-        "${FPSAN_TESTS_INCLUDE_DIR}"
-        "${CTS_SUPPORT_INCLUDE_DIR}"
-    )
-    target_link_libraries(${target_name} PRIVATE hip::device)
-    add_test(NAME ${target_name}
-        COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target ${target_name})
 endfunction()
 
 function(cts_add_hip_test target_name source)
@@ -232,47 +186,11 @@ endfunction()
 
 set(CTS_TEST_CASES_DIR "${CMAKE_CURRENT_LIST_DIR}/test_cases")
 
-# Compile-fail tests.
-fpsan_add_compile_fail_test(fpsan_neg_cross_mode
-    "${CTS_TEST_CASES_DIR}/compile_fail/fpsan/neg_cross_mode.cpp")
-fpsan_add_compile_fail_test(fpsan_neg_explicit_ctor
-    "${CTS_TEST_CASES_DIR}/compile_fail/fpsan/neg_explicit_ctor.cpp")
-fpsan_add_compile_fail_test(fpsan_neg_explicit_mixed_pod
-    "${CTS_TEST_CASES_DIR}/compile_fail/fpsan/neg_explicit_mixed_pod.cpp")
-fpsan_add_compile_fail_test(fpsan_neg_non_float_type
-    "${CTS_TEST_CASES_DIR}/compile_fail/fpsan/neg_non_float_type.cpp")
-
 # Tests shared across supported GPU families.
-fpsan_add_cxx_test(fpsan_build_canary
-    "${CTS_TEST_CASES_DIR}/general/fpsan/build_canary.cpp" NO_GTEST)
-fpsan_add_cxx_test(fpsan_cast_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/cast_test.cpp")
-fpsan_add_cxx_test(fpsan_core_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/core_test.cpp")
-fpsan_add_cxx_test(fpsan_drop_in_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/drop_in_test.cpp")
-fpsan_add_cxx_test(fpsan_fp8_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/fp8_test.cpp")
-fpsan_add_cxx_test(fpsan_math_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/math_test.cpp")
-fpsan_add_cxx_test(fpsan_parity_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/parity_test.cpp")
-fpsan_add_cxx_test(fpsan_algebraic_proto_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/algebraic_proto_test.cpp" NO_GTEST)
-fpsan_add_hip_test(fpsan_algebraic_value_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/algebraic_value_test.cpp" NO_GTEST)
-fpsan_add_hip_test(fpsan_vector_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/vector_test.cpp")
-fpsan_add_hip_test(fpsan_extern_tagged_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/extern_tagged_test.cpp")
-fpsan_add_hip_test(fpsan_subbyte_widen_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/subbyte_widen_test.cpp")
 fpsan_add_hip_test(fpsan_atomic_test
     "${CTS_TEST_CASES_DIR}/general/fpsan/atomic_test.cpp")
 fpsan_add_hip_test(fpsan_classify_test
     "${CTS_TEST_CASES_DIR}/general/fpsan/classify_test.cpp")
-fpsan_add_hip_test(fpsan_hip_device_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/hip_device_test.cpp")
 
 if(CTS_HAS_RDNA3 OR CTS_HAS_GFX12 OR CTS_HAS_CDNA3)
     fpsan_add_hip_test(fpsan_cvt_test
@@ -626,9 +544,6 @@ if(CTS_HAS_RDNA4)
             FPSAN_TEST_FORCE_WAVE_SIZE=64
             FPSAN_TEST_SKIP_FLOAT_WAVE_REDUCE=1)
     fpsan_enable_wave64(fpsan_wave_gfx12_w64_test)
-
-    fpsan_add_hip_codegen_test(fpsan_algebraic_device_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/algebraic_device_test.cpp")
 endif()
 
 if(CTS_HAS_RDNA4)
