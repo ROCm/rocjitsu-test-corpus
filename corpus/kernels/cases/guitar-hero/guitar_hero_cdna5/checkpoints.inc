@@ -790,3 +790,7 @@
 "cts_lds_transpose_2",
 "cts_linear_lds_transpose",
 "cts_linear_global_transpose",
+"cts_e5m3_bytes_0",
+"cts_e5m3_bytes_64",
+"cts_e5m3_bytes_128",
+"cts_e5m3_bytes_192",

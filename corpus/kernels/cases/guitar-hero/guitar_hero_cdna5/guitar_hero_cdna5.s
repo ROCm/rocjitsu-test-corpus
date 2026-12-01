@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 404992
+s_mul_i32 s12, ttmp9, 407040
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63428,6 +63428,42 @@ global_load_tr16_b128 v[24:27], v39, s[14:15]
 s_wait_loadcnt 0
 .Llinear_global_done:
 checkpoint 790
+
+; Each workgroup has 64 lanes. Four batches visit every E5M3 byte.
+; CLAMP selects the unsigned E5M3 format for these opcodes.
+.macro gh_e5m3 base
+clear_results
+v_add_nc_u32 v8, \base, v0
+.irp byte,0,1,2,3
+v_lshlrev_b32 v9, 8*\byte, v8
+v_cvt_f32_fp8_e64 v[16+\byte], v9 byte_sel:\byte clamp
+; Only the NaN class is part of the original decode assertion.
+v_cmp_class_f32_e64 vcc_lo, v[16+\byte], 3
+v_cndmask_b32 v[16+\byte], v[16+\byte], 0x7fc00000, vcc_lo
+.endr
+; Limit the pack and stochastic paths to exactly representable finite values.
+v_min_u32 v9, 254, v8
+v_cvt_f32_fp8_e64 v10, v9 clamp
+v_lshrrev_b32 v11, 1, v9
+v_cvt_f32_fp8_e64 v11, v11 clamp
+v_mov_b32 v20, 0xa5a5a5a5
+v_mov_b32 v21, 0xa5a5a5a5
+v_cvt_pk_fp8_f32 v20.l, v10, v11 clamp
+v_cvt_pk_fp8_f32 v21.h, v10, v11 op_sel:[0,0,1] clamp
+v_cvt_f32_fp8_e64 v22, v20 clamp
+v_mov_b32 v23, 0xdeadbeef
+v_add_nc_u32 v12, 0x1234, v9
+v_cvt_sr_fp8_f32 v23, v10, v12 byte_sel:2 clamp
+.endm
+
+gh_e5m3 0
+checkpoint 791
+gh_e5m3 64
+checkpoint 792
+gh_e5m3 128
+checkpoint 793
+gh_e5m3 192
+checkpoint 794
 
 .Lfinish:
 s_wait_storecnt 0

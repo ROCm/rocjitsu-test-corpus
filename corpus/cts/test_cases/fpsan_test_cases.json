@@ -138,10 +138,6 @@
       "supported_targets": ["gfx1250"]
     },
     {
-      "name": "fpsan_cvt_fp8_e5m3_gfx1250_test",
-      "supported_targets": ["gfx1250"]
-    },
-    {
       "name": "fpsan_cvt_sr_pack_gfx1250_test",
       "supported_targets": ["gfx1250"]
     },
