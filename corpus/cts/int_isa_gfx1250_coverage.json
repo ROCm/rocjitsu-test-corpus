@@ -50,16 +50,6 @@
       "expected_opcodes": ["v_swmmac_i32_16x16x128_iu8"]
     },
     {
-      "name": "int_isa_gfx1250_lane_read_test",
-      "source": "general/int_isa/lane_read_test.cpp",
-      "expected_opcodes": ["v_readfirstlane_b32", "v_readlane_b32"]
-    },
-    {
-      "name": "int_isa_gfx1250_mbcnt_test",
-      "source": "general/int_isa/mbcnt_test.cpp",
-      "expected_opcodes": ["v_mbcnt_lo_u32_b32", "v_mbcnt_hi_u32_b32"]
-    },
-    {
       "name": "int_isa_gfx1250_ds_permute_test",
       "source": "general/int_isa/ds_permute_test.cpp",
       "expected_opcodes": ["ds_bpermute_b32", "ds_bpermute_fi_b32", "ds_permute_b32"]
@@ -90,19 +80,6 @@
       "source": "general/int_isa/ballot_test.cpp",
       "semantic_only": true,
       "reason": "The target lowers ballot builtins to EXEC and compare operations rather than a dedicated ballot opcode."
-    },
-    {
-      "name": "int_isa_gfx1250_compare_test",
-      "source": "general/int_isa/compare_test.cpp",
-      "expected_opcodes": [
-        "v_cmp_eq_u32"
-      ],
-      "expected_opcode_alternatives": [
-        ["v_cmp_lt_i32", "v_cmp_gt_i32"],
-        ["v_cmp_lt_u32", "v_cmp_gt_u32"],
-        ["v_cmp_ge_i64", "v_cmp_le_i64"],
-        ["v_cmp_ge_u64", "v_cmp_le_u64"]
-      ]
     },
     {
       "name": "int_isa_gfx1250_reduction_test",

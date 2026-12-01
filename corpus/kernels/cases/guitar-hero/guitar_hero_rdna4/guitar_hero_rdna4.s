@@ -1682,6 +1682,70 @@ v_mqsad_u32_u8 v[24:27], v[8:9], v10, v[12:15]
 fold_results
 .endm
 
+.macro gh_cts_copy_mask lo, hi
+s_wait_alu 0xf1ff
+v_mov_b32 \lo, vcc_lo
+.if GUITAR_HERO_WAVE_SIZE == 64
+v_mov_b32 \hi, vcc_hi
+.endif
+.endm
+
+.macro gh_cts_lane_cases cts_mask
+; Read the first active lane and lane seven from a per-lane sequence.
+clear_results
+v_mul_lo_u32 v8, 17, v3
+v_add_nc_u32 v8, 1000, v8
+v_readfirstlane_b32 s74, v8
+v_readlane_b32 s75, v8, 7
+s_wait_alu 0xf1ff
+v_mov_b32 v16, GUITAR_HERO_WAVE_SIZE
+v_mov_b32 v17, s74
+v_mov_b32 v18, s75
+fold_results
+
+; Feed the low mask count into the high count, even in wave32.
+clear_results
+v_and_b32 v8, 3, v3
+v_add_nc_u32 v8, 5, v8
+v_mbcnt_lo_u32_b32 v16, 0xb6db6db6, v8
+v_mbcnt_hi_u32_b32 v17, 0x6db6db6d, v16
+fold_results
+
+; For lanes 0..63, (lane * 37) >> 8 equals lane / 7.
+clear_results
+v_mul_lo_u32 v8, 37, v3
+v_lshrrev_b32 v8, 8, v8
+v_mul_lo_u32 v8, 7, v8
+v_sub_nc_u32 v8, v3, v8
+v_cmp_eq_u32 \cts_mask, v8, 3
+gh_cts_copy_mask v16, v17
+
+v_add_nc_u32 v8, 1, v3
+v_mul_lo_u32 v9, 3, v8
+v_cmp_lt_u32 \cts_mask, v9, 50
+gh_cts_copy_mask v18, v19
+
+v_sub_nc_u32 v9, v3, 16
+v_cmp_lt_i32 \cts_mask, v9, -3
+gh_cts_copy_mask v20, v21
+
+; The largest lane product fits in a DWORD, but the compare reads both words.
+v_mul_lo_u32 v8, 1000003, v8
+v_mov_b32 v9, 0
+v_mov_b32 v10, 20000060
+v_mov_b32 v11, 0
+v_cmp_ge_u64 \cts_mask, v[8:9], v[10:11]
+gh_cts_copy_mask v22, v23
+
+v_sub_nc_u32 v8, v3, 12
+v_ashrrev_i32 v9, 31, v8
+v_mov_b32 v10, 0
+v_cmp_ge_i64 \cts_mask, v[8:9], v[10:11]
+gh_cts_copy_mask v24, v25
+fold_results
+
+.endm
+
 .macro gh_cts_bit_permute a, b, c
 clear_results
 v_mov_b32 v8, \a
@@ -2433,6 +2497,12 @@ checkpoint 16
 
 
 ; Checkpoint 17: cross_lane
+.if GUITAR_HERO_WAVE_SIZE == 64
+gh_cts_lane_cases vcc
+.else
+gh_cts_lane_cases vcc_lo
+.endif
+
 clear_results
 v_mov_b32 v16, v1
 v_mov_b32 v17, v1 quad_perm:[3,2,1,0]
