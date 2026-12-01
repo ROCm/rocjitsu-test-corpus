@@ -1,4 +1,4 @@
-"""Pinned Vulkan CTS compute/buffer cases; one isolated process per case."""
+"""Pinned Vulkan CTS compute, texel-buffer and storage-image cases."""
 
 from __future__ import annotations
 
@@ -75,13 +75,14 @@ def discover(target: TargetSpec, target_configs: list[Path]) -> list[CorpusCase]
         CORPUS_ROOT / f"unsupported-{target.target}.txt", inventory
     )
     additional = {}
-    if target.target == "gfx1151" and tuple(target_configs) == common:
+    if tuple(target_configs) == common:
         additional = {
-            CORPUS_ROOT / "compute-gfx1151.txt": "compute",
-            CORPUS_ROOT / "storage-image-gfx1151.txt": "storage-image",
+            CORPUS_ROOT / "compute-extended.txt": "compute",
+            CORPUS_ROOT / "storage-image.txt": "storage-image",
         }
     smoke = set(read_cases(CORPUS_ROOT / "smoke.txt"))
     stress = set(read_cases(CORPUS_ROOT / "stress.txt"))
+    extra_selectors = ("extended", "gfx1151-extra") if target.target == "gfx1151" else ("extended",)
     cases = []
     for path in (*target_configs, *additional):
         collection = additional.get(path, path.stem)
@@ -102,7 +103,7 @@ def discover(target: TargetSpec, target_configs: list[Path]) -> list[CorpusCase]
                         collection,
                         "stress" if name in stress else "ci",
                         *(("smoke",) if name in smoke else ()),
-                        *(("gfx1151-extra",) if path in additional else ()),
+                        *(extra_selectors if path in additional else ()),
                     ),
                 )
             )

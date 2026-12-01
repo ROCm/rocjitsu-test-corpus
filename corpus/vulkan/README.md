@@ -12,9 +12,9 @@ ROCm/rocm-systems #11939, #11941 and #11942:
   cases that passed on all three physical devices.
 - `texel-buffer.txt`: 2,543 buffer load/store/atomic cases. These use the buffer
   instruction path despite their upstream `dEQP-VK.image.*` names.
-- `compute-gfx1151.txt` and `storage-image-gfx1151.txt`: additional cases that
-  passed on the physical Radeon 8060S and in Rocjitsu. Only `gfx1151` adds these
-  lists to the shared inventory. Use `--case gfx1151-extra` to run both lists
+- `compute-extended.txt` and `storage-image.txt`: additional compute and
+  storage-image cases qualified on the physical W7900, Radeon 8060S, and R9700
+  and on their rocjitsu configurations. Use `--case extended` for both lists
   or `--case storage-image` for the additional image cases.
 - `unsupported-gfx*.txt`: `*` patterns for cases reported as `NotSupported` on the
   physical target with Mesa RADV 25.2.8 and libdrm 2.4.125. RDNA3 and RDNA3.5
@@ -47,12 +47,13 @@ must pass. With the recorded driver, expect:
 
 | Selection | RDNA3 | RDNA3.5 | RDNA4 |
 | --- | --- | --- | --- |
-| CI | 2,689 passes / 589 skips | 4,225 passes / 589 skips | 2,713 passes / 565 skips |
-| Full | 2,701 passes / 589 skips | 4,237 passes / 589 skips | 2,725 passes / 565 skips |
+| CI | 4,225 passes / 589 skips | 4,225 passes / 589 skips | 4,249 passes / 565 skips |
+| Full | 4,237 passes / 589 skips | 4,237 passes / 589 skips | 4,261 passes / 565 skips |
 
-The `gfx1151` additions include 199 indirect-dispatch and subgroup cases and
-1,337 image cases. The image coverage includes 1,170 storage-image atomics,
-96 size queries, and 71 store, copy, barrier, and memory-qualifier cases.
+The expanded inventory contains 199 compute cases, including indirect dispatch
+and subgroups, and 1,337 image cases. The image coverage includes 1,170
+storage-image atomics, 96 size queries, and 71 store, copy, barrier, and
+memory-qualifier cases.
 Every addition must pass. The shared inventory contains 3,278 CI cases and
 3,290 full cases.
 
