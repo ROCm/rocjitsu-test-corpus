@@ -31,7 +31,7 @@ def test_checkpoint_layout(manifest):
 
     # Group zero cannot expose a wrong stride; check it even on hosts without HIP.
     strides = re.findall(
-        r"^s_mul_i32 s12, (?:ttmp9|s48|s68), (\d+)$", assembly, re.MULTILINE
+        r"^s_mul_i32 s12, (?:ttmp9|s48|s68|s2), (\d+)$", assembly, re.MULTILINE
     )
     assert len(strides) == 1
     assert int(strides[0]) == len(checkpoints) * 64 * 2 * 4

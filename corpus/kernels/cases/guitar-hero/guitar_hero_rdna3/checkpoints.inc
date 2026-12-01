@@ -647,3 +647,4 @@
 "cts_dot2",
 "cts_ldexp_f32_f16",
 "cts_ldexp_f64",
+"cts_classify",

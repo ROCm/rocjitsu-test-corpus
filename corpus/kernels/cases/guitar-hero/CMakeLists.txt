@@ -48,11 +48,26 @@ if("gfx1100" IN_LIST CMAKE_HIP_ARCHITECTURES)
         COMMAND "${GUITAR_HERO_LLD}" -shared
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3.o"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3.hsaco"
-        DEPENDS guitar_hero_rdna3/guitar_hero_rdna3.s scalar_math.inc
+        DEPENDS guitar_hero_rdna3/guitar_hero_rdna3.s scalar_math.inc rdna3_checkpoint.inc
         VERBATIM
     )
     add_custom_target(guitar_hero_rdna3_code_object
         DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3.hsaco")
+
+    add_custom_command(
+        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3_wave64.hsaco"
+        BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3_wave64.o"
+        COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=gfx1100
+            -mwavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" -x assembler -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_rdna3_wave64/guitar_hero_rdna3_wave64.s"
+            -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3_wave64.o"
+        COMMAND "${GUITAR_HERO_LLD}" -shared
+            "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3_wave64.o"
+            -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3_wave64.hsaco"
+        DEPENDS guitar_hero_rdna3_wave64/guitar_hero_rdna3_wave64.s scalar_math.inc rdna3_checkpoint.inc
+        VERBATIM
+    )
+    add_custom_target(guitar_hero_rdna3_wave64_code_object
+        DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3_wave64.hsaco")
 endif()
 
 if("gfx942" IN_LIST CMAKE_HIP_ARCHITECTURES)
@@ -103,6 +118,7 @@ endfunction()
 add_guitar_hero(guitar_hero guitar_hero_rdna4/guitar_hero_wave32 gfx1201 guitar_hero_rdna4_code_object)
 add_guitar_hero(guitar_hero_wave64 guitar_hero_rdna4/guitar_hero_wave64 gfx1201 guitar_hero_rdna4_code_object)
 add_guitar_hero(guitar_hero_rdna3 guitar_hero_rdna3 gfx1100 guitar_hero_rdna3_code_object)
+add_guitar_hero(guitar_hero_rdna3_wave64 guitar_hero_rdna3_wave64 gfx1100 guitar_hero_rdna3_wave64_code_object)
 
 add_guitar_hero(guitar_hero_cdna3 guitar_hero_cdna3 gfx942 guitar_hero_cdna3_code_object)
 add_guitar_hero(guitar_hero_cdna4 guitar_hero_cdna4 gfx950 guitar_hero_cdna4_code_object)

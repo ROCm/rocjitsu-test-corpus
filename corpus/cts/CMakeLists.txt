@@ -189,8 +189,6 @@ set(CTS_TEST_CASES_DIR "${CMAKE_CURRENT_LIST_DIR}/test_cases")
 # Tests shared across supported GPU families.
 fpsan_add_hip_test(fpsan_atomic_test
     "${CTS_TEST_CASES_DIR}/general/fpsan/atomic_test.cpp")
-fpsan_add_hip_test(fpsan_classify_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/classify_test.cpp")
 
 if(CTS_HAS_RDNA3 OR CTS_HAS_GFX12 OR CTS_HAS_CDNA3)
     fpsan_add_hip_test(fpsan_cvt_test
@@ -267,10 +265,6 @@ if(CTS_HAS_RDNA3)
     fpsan_add_hip_test(fpsan_xlane_w64_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")
     fpsan_enable_wave64(fpsan_xlane_w64_test)
-
-    fpsan_add_hip_test(fpsan_classify_w64_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/classify_test.cpp")
-    fpsan_enable_wave64(fpsan_classify_w64_test)
 
     fpsan_add_hip_test(fpsan_wave_gfx11_w64_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/wave_test.cpp")
@@ -485,12 +479,6 @@ if(CTS_HAS_RDNA4)
     target_compile_definitions(fpsan_xlane_gfx12_w64_test
         PRIVATE FPSAN_TEST_FORCE_WAVE_SIZE=64)
     fpsan_enable_wave64(fpsan_xlane_gfx12_w64_test)
-
-    fpsan_add_hip_test(fpsan_classify_gfx12_w64_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/classify_test.cpp")
-    target_compile_definitions(fpsan_classify_gfx12_w64_test
-        PRIVATE FPSAN_TEST_FORCE_WAVE_SIZE=64)
-    fpsan_enable_wave64(fpsan_classify_gfx12_w64_test)
 
     fpsan_add_hip_test(fpsan_wave_gfx12_w64_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/wave_test.cpp")

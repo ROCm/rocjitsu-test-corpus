@@ -58,19 +58,11 @@
       "supported_targets": ["gfx1100"]
     },
     {
-      "name": "fpsan_classify_w64_test",
-      "supported_targets": ["gfx1100"]
-    },
-    {
       "name": "fpsan_wave_gfx11_w64_test",
       "supported_targets": ["gfx1100"]
     },
     {
       "name": "fpsan_atomic_test",
-      "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_classify_test",
       "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
     },
     {
@@ -115,10 +107,6 @@
     },
     {
       "name": "fpsan_xlane_gfx12_w64_test",
-      "supported_targets": ["gfx1201"]
-    },
-    {
-      "name": "fpsan_classify_gfx12_w64_test",
       "supported_targets": ["gfx1201"]
     },
     {
