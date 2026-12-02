@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 433664
+s_mul_i32 s12, ttmp9, 436736
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64287,7 +64287,7 @@ s_wait_loadcnt 0
 set_exec -1
 .endm
 
-.macro gh_global_flat_readback start, count
+.macro gh_workspace_readback start, count
 clear_results
 s_cmp_eq_u32 s16, 0
 s_cbranch_scc0 .Lglobal_flat_readback_done\@
@@ -64307,11 +64307,11 @@ gh_global_flat_half 0x0000ffff, 0x00005555
 gh_global_flat_half 0xffff0000, 0x55550000
 .Lglobal_flat_done:
 checkpoint 838
-gh_global_flat_readback 0, 16
+gh_workspace_readback 0, 16
 checkpoint 839
-gh_global_flat_readback 16, 16
+gh_workspace_readback 16, 16
 checkpoint 840
-gh_global_flat_readback 32, 8
+gh_workspace_readback 32, 8
 checkpoint 841
 
 .macro gh_buffer_mode_trial encoding, multiplier, swizzle=0
@@ -64401,6 +64401,111 @@ gh_buffer_mode_trial 3, 32
 checkpoint 845
 gh_buffer_mode_trial 1, 4, 1
 checkpoint 846
+
+.macro gh_buffer_widths_half mask
+set_exec \mask
+v_and_b32 v8, 15, v3
+v_lshlrev_b32 v38, 6, v8
+v_mad_u32_u24 v9, v3, 29, 1
+v_cmp_eq_u32 vcc_lo, 0, v3
+.set .Lbyte\@, 0
+.rept 16
+v_add_nc_u32 v10, .Lbyte\@*17, v9
+gh_transpose_pack 8, 4, 17, 0
+.if .Lbyte\@ == 0
+v_mov_b32 v11, 0x34238101
+v_cndmask_b32 v64, v64, v11, vcc_lo
+.elseif .Lbyte\@ == 4
+v_mov_b32 v11, 0x78678001
+v_cndmask_b32 v64, v64, v11, vcc_lo
+.endif
+global_store_b32 v38, v64, s[14:15] offset:.Lbyte\@
+.set .Lbyte\@, .Lbyte\@+4
+.endr
+s_wait_storecnt 0
+
+gh_buffer_descriptor 0, 1024
+buffer_load_u8 v40, v38, s[20:23], null offen offset:0
+buffer_load_i8 v41, v38, s[20:23], null offen offset:1
+buffer_load_u16 v42, v38, s[20:23], null offen offset:2
+buffer_load_i16 v43, v38, s[20:23], null offen offset:4
+buffer_load_b32 v44, v38, s[20:23], null offen offset:8
+buffer_load_b64 v[46:47], v38, s[20:23], null offen offset:12
+buffer_load_b96 v[48:50], v38, s[20:23], null offen offset:20
+buffer_load_b128 v[52:55], v38, s[20:23], null offen offset:32
+s_wait_loadcnt 0
+.set .Lresult\@, 16
+.irp reg,40,41,42,43,44,46,47,48,49,50,52,53,54,55
+v_mov_b32 v[.Lresult\@], v\reg
+.set .Lresult\@, .Lresult\@+1
+.endr
+
+; Leave both halves' load results in registers while reusing workspace.
+v_lshlrev_b32 v38, 8, v8
+.irp reg,64,65,66,67
+v_mov_b32 v\reg, 0xd7d7d7d7
+.endr
+.set .Lbyte\@, 0
+.rept 16
+global_store_b128 v38, v[64:67], s[14:15] offset:.Lbyte\@
+.set .Lbyte\@, .Lbyte\@+16
+.endr
+s_wait_storecnt 0
+gh_buffer_descriptor 0, 4096
+buffer_store_b8 v40, v38, s[20:23], null offen offset:8
+buffer_store_b16 v42, v38, s[20:23], null offen offset:40
+buffer_store_b32 v44, v38, s[20:23], null offen offset:72
+buffer_store_b64 v[46:47], v38, s[20:23], null offen offset:104
+buffer_store_b96 v[48:50], v38, s[20:23], null offen offset:136
+buffer_store_b128 v[52:55], v38, s[20:23], null offen offset:168
+buffer_store_b8 v41, v38, s[20:23], null offen offset:200
+buffer_store_b16 v43, v38, s[20:23], null offen offset:232
+s_wait_storecnt 0
+.set .Lword\@, 0
+.rept 64
+global_load_b32 v[80+.Lword\@], v38, s[14:15] offset:4*.Lword\@
+.set .Lword\@, .Lword\@+1
+.if .Lword\@ % 16 == 0
+s_wait_loadcnt 0
+.endif
+.endr
+set_exec -1
+.endm
+
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lbuffer_widths_done
+gh_buffer_widths_half 0x0000ffff
+gh_buffer_widths_half 0xffff0000
+.Lbuffer_widths_done:
+checkpoint 847
+gh_workspace_readback 0, 16
+checkpoint 848
+gh_workspace_readback 16, 16
+checkpoint 849
+gh_workspace_readback 32, 16
+checkpoint 850
+gh_workspace_readback 48, 16
+checkpoint 851
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lbuffer_oob_done
+; gfx1250 returns one DWORD for this B128 load with eight bytes remaining.
+set_exec 0x0000ffff
+v_lshlrev_b32 v38, 2, v3
+v_mad_u32_u24 v10, v38, 17, 204
+gh_transpose_pack 8, 4, 17, 0
+global_store_b32 v38, v64, s[14:15]
+s_wait_storecnt 0
+set_exec -1
+gh_buffer_descriptor 0, 64
+v_mov_b32 v38, 56
+buffer_load_b128 v[16:19], v38, s[20:23], null offen
+s_wait_loadcnt 0
+.Lbuffer_oob_done:
+checkpoint 852
 
 .Lfinish:
 s_wait_storecnt 0
