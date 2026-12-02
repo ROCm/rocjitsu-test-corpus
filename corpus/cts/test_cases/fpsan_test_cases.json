@@ -2,16 +2,8 @@
   "collection": "fpsan",
   "cases": [
     {
-      "name": "fpsan_mfma_gfx950_test",
-      "supported_targets": ["gfx950"]
-    },
-    {
       "name": "fpsan_atomic_test",
       "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_mfma_gfx950_scaled_test",
-      "supported_targets": ["gfx950"]
     },
     {
       "name": "fpsan_mfma_gfx950_smfmac_test",

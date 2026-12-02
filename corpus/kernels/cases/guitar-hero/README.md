@@ -21,7 +21,7 @@ completed. Identical incorrect results across all groups are not detected.
 | [guitar_hero_rdna3](guitar_hero_rdna3/) | gfx1100 | 32 | 665 |
 | [guitar_hero_rdna3_wave64](guitar_hero_rdna3_wave64/) | gfx1100 | 64 | 15 |
 | [guitar_hero_cdna3](guitar_hero_cdna3/) | gfx942 | 64 | 60 |
-| [guitar_hero_cdna4](guitar_hero_cdna4/) | gfx950 | 64 | 1246 |
+| [guitar_hero_cdna4](guitar_hero_cdna4/) | gfx950 | 64 | 1269 |
 | [guitar_hero_cdna5](guitar_hero_cdna5/) | gfx1250 | 32 | 885 |
 
 Each case contains a manifest, checkpoint names and a small runner configuration.

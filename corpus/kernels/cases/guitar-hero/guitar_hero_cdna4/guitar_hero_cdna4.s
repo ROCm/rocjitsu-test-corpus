@@ -1009,7 +1009,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 637952
+s_mul_i32 s12, s68, 649728
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -65752,6 +65752,132 @@ gh_xlane_quarters 950, 64, vcc
 checkpoint 1244
 gh_xlane_permlane 950, 64
 checkpoint 1245
+
+.macro gh_cts_mfma_wait
+.rept 4
+s_nop 15
+.endr
+.endm
+
+; Both F64 forms negate A and C. With A=1, B=2, C=0.5 every result is -8.5.
+clear_results
+v_mov_b32 v32, 0
+v_mov_b32 v33, 0x3ff00000
+v_mov_b32 v40, 0
+v_mov_b32 v41, 0x40000000
+.irp reg,17,19,21,23
+v_mov_b32 v\reg, 0x3fe00000
+.endr
+s_nop 1
+v_mfma_f64_16x16x4_f64 v[16:23], v[32:33], v[40:41], v[16:23] neg:[1,0,1]
+gh_cts_mfma_wait
+checkpoint 1246
+
+clear_results
+v_mov_b32 v17, 0x3fe00000
+s_nop 1
+v_mfma_f64_4x4x4_4b_f64 v[16:17], v[32:33], v[40:41], v[16:17] neg:[1,0,1]
+gh_cts_mfma_wait
+checkpoint 1247
+
+; A and B both encode 1 + floor(lane / 16). The different A and B broadcast
+; controls select distinct values for the four-batch MFMA.
+v_lshrrev_b32 v50, 4, v0
+v_add_u32 v50, 1, v50
+v_cvt_f32_u32 v32, v50
+v_cvt_f16_f32 v34, v32
+v_lshl_or_b32 v34, v34, 16, v34
+v_mov_b32 v35, v34
+s_nop 1
+v_mfma_f32_16x16x1_4b_f32 v[16:31], v32, v32, 0.5 cbsz:2 abid:3 blgp:5
+gh_cts_mfma_wait
+checkpoint 1248
+v_mfma_f32_16x16x4_4b_f16 v[16:31], v[34:35], v[34:35], 0.5 cbsz:2 abid:3 blgp:5
+gh_cts_mfma_wait
+checkpoint 1249
+
+; All six-bit values occupy three dwords per 16 elements. A uses scale 2,
+; B uses scale 0.5, and all elements encode 1.
+.macro gh_cts_mfma_unit dst, fmt, width
+.set gh_mfma_word, 0
+.rept \width
+.if (\fmt == 2) || (\fmt == 3)
+.if \fmt == 2
+.set gh_mfma_code, 0x08
+.else
+.set gh_mfma_code, 0x0c
+.endif
+.if gh_mfma_word % 3 == 0
+v_mov_b32 v[\dst+gh_mfma_word], (0x41041041 * gh_mfma_code) & 0xffffffff
+.elseif gh_mfma_word % 3 == 1
+v_mov_b32 v[\dst+gh_mfma_word], (0x10410410 * gh_mfma_code + (gh_mfma_code >> 2)) & 0xffffffff
+.else
+v_mov_b32 v[\dst+gh_mfma_word], (0x04104104 * gh_mfma_code + (gh_mfma_code >> 4)) & 0xffffffff
+.endif
+.elseif \fmt == 4
+v_mov_b32 v[\dst+gh_mfma_word], 0x22222222
+.elseif \fmt == 1
+v_mov_b32 v[\dst+gh_mfma_word], 0x3c3c3c3c
+.else
+v_mov_b32 v[\dst+gh_mfma_word], 0x38383838
+.endif
+.set gh_mfma_word, gh_mfma_word + 1
+.endr
+.endm
+
+.macro gh_cts_scaled_mfma size, afmt, awidth, bfmt, bwidth
+clear_results
+gh_cts_mfma_unit 32, \afmt, \awidth
+gh_cts_mfma_unit 40, \bfmt, \bwidth
+v_mov_b32 v48, 0x80808080
+v_mov_b32 v49, 0x7e7e7e7e
+s_nop 1
+.if \size == 16
+v_mfma_scale_f32_16x16x128_f8f6f4 v[16:19], v[32:32+\awidth-1], v[40:40+\bwidth-1], v[16:19], v48, v49 cbsz:\afmt blgp:\bfmt
+.else
+v_mfma_scale_f32_32x32x64_f8f6f4 v[16:31], v[32:32+\awidth-1], v[40:40+\bwidth-1], v[16:31], v48, v49 cbsz:\afmt blgp:\bfmt
+.endif
+gh_cts_mfma_wait
+.endm
+
+gh_cts_scaled_mfma 16, 0, 8, 1, 8
+checkpoint 1250
+gh_cts_scaled_mfma 16, 2, 6, 2, 6
+checkpoint 1251
+gh_cts_scaled_mfma 16, 3, 6, 3, 6
+checkpoint 1252
+gh_cts_scaled_mfma 16, 2, 6, 4, 4
+checkpoint 1253
+gh_cts_scaled_mfma 16, 4, 4, 2, 6
+checkpoint 1254
+gh_cts_scaled_mfma 16, 0, 8, 4, 4
+checkpoint 1255
+gh_cts_scaled_mfma 16, 0, 8, 2, 6
+checkpoint 1256
+gh_cts_scaled_mfma 16, 4, 4, 0, 8
+checkpoint 1257
+gh_cts_scaled_mfma 16, 3, 6, 4, 4
+checkpoint 1258
+gh_cts_scaled_mfma 16, 1, 8, 4, 4
+checkpoint 1259
+gh_cts_scaled_mfma 16, 2, 6, 0, 8
+checkpoint 1260
+gh_cts_scaled_mfma 32, 0, 8, 1, 8
+checkpoint 1261
+gh_cts_scaled_mfma 32, 2, 6, 2, 6
+checkpoint 1262
+gh_cts_scaled_mfma 32, 3, 6, 3, 6
+checkpoint 1263
+gh_cts_scaled_mfma 32, 2, 6, 4, 4
+checkpoint 1264
+gh_cts_scaled_mfma 32, 4, 4, 2, 6
+checkpoint 1265
+gh_cts_scaled_mfma 32, 0, 8, 4, 4
+checkpoint 1266
+gh_cts_scaled_mfma 32, 0, 8, 2, 6
+checkpoint 1267
+gh_cts_scaled_mfma 32, 4, 4, 0, 8
+checkpoint 1268
 
 .Lfinish:
 s_waitcnt 0
