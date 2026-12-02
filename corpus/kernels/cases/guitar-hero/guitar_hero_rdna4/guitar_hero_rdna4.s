@@ -1913,6 +1913,62 @@ s_not_b32 vcc_hi, s23
 s_mov_b32 s20, 0
 .endm
 
+.macro gh_wmma_float_pair lane_salt, slot, step, bias
+v_add_nc_u32 v8, \step*(\slot), \lane_salt
+v_add_nc_u32 v9, \step*(\slot+1), \lane_salt
+v_and_b32 v8, 7, v8
+v_and_b32 v9, 7, v9
+v_sub_nc_u32 v8, v8, \bias
+v_sub_nc_u32 v9, v9, \bias
+v_cvt_f32_i32 v8, v8
+v_cvt_f32_i32 v9, v9
+.endm
+
+.macro gh_wmma_pack_bf16 dst
+v_lshrrev_b32 v8, 16, v8
+v_and_b32 v9, 0xffff0000, v9
+v_or_b32 \dst, v8, v9
+.endm
+
+.macro gh_wmma_float_factors salt, step, bias, f16, bf16, fp8, bf8, factor_words
+.set .Lpair\@, 0
+.rept \factor_words
+gh_wmma_float_pair \salt, 2*.Lpair\@, \step, \bias
+v_cvt_pkrtz_f16_f32 v[\f16+.Lpair\@], v8, v9
+.if .Lpair\@ % 2 == 0
+v_cvt_pk_fp8_f32 v[\fp8+.Lpair\@/2].l, v8, v9
+v_cvt_pk_bf8_f32 v[\bf8+.Lpair\@/2].l, v8, v9
+.else
+v_cvt_pk_fp8_f32 v[\fp8+.Lpair\@/2].h, v8, v9 op_sel:[0,0,1]
+v_cvt_pk_bf8_f32 v[\bf8+.Lpair\@/2].h, v8, v9 op_sel:[0,0,1]
+.endif
+gh_wmma_pack_bf16 v[\bf16+.Lpair\@]
+.set .Lpair\@, .Lpair\@+1
+.endr
+.endm
+
+.macro gh_wmma_float_accumulators count, bits, bf16=0
+clear_results
+.set .Lslot\@, 0
+.rept \count
+gh_wmma_float_pair v12, .Lslot\@, 3, 5
+.if \bits == 32
+v_mov_b32 v[16+.Lslot\@], v8
+v_mov_b32 v[17+.Lslot\@], v9
+.elseif \bf16
+gh_wmma_pack_bf16 v[16+.Lslot\@/2]
+.else
+v_cvt_pkrtz_f16_f32 v[16+.Lslot\@/2], v8, v9
+.endif
+.set .Lslot\@, .Lslot\@+2
+.endr
+.endm
+
+.macro gh_wmma_float op, a, b, input_words, acc_bits, acc_bf16=0
+gh_wmma_float_accumulators 128/GUITAR_HERO_WAVE_SIZE, \acc_bits, \acc_bf16
+\op v[16:15+(256/GUITAR_HERO_WAVE_SIZE)*\acc_bits/32], v[\a:\a+\input_words-1], v[\b:\b+\input_words-1], v[16:15+(256/GUITAR_HERO_WAVE_SIZE)*\acc_bits/32]
+.endm
+
 .macro guitar_hero_kernel name, cc, wave_size, sgpr_count
 ; gfx1201, both wave sizes, exactly 64 work-items per independent workgroup.
 ; v0=local id, v1:2=integer inputs, v3=lane, v4:6=finite FP inputs.
@@ -1936,7 +1992,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; gfx12 delivers workgroup id X in ttmp9.
-s_mul_i32 s12, ttmp9, 339456
+s_mul_i32 s12, ttmp9, 343552
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -28757,6 +28813,40 @@ gh_shared_fp8_pack 0
 checkpoint 661
 gh_shared_fp8_sr 0
 checkpoint 662
+
+; Lane and component dependent inputs make both fragment dimensions observable.
+v_lshrrev_b32 v11, 3, v3
+v_add_nc_u32 v11, v11, v3
+v_lshrrev_b32 v13, 2, v3
+v_mad_u32_u24 v13, v3, 3, v13
+v_lshrrev_b32 v12, 4, v3
+v_add_nc_u32 v12, v12, v3
+gh_wmma_float_factors v11, 5, 3, 32, 40, 48, 52, 128/GUITAR_HERO_WAVE_SIZE
+gh_wmma_float_factors v13, 7, 4, 36, 44, 50, 54, 128/GUITAR_HERO_WAVE_SIZE
+
+gh_wmma_float v_wmma_f32_16x16x16_f16, 32, 36, 128/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 663
+
+gh_wmma_float v_wmma_f32_16x16x16_bf16, 40, 44, 128/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 664
+
+gh_wmma_float v_wmma_f16_16x16x16_f16, 32, 36, 128/GUITAR_HERO_WAVE_SIZE, 16, 0
+checkpoint 665
+
+gh_wmma_float v_wmma_bf16_16x16x16_bf16, 40, 44, 128/GUITAR_HERO_WAVE_SIZE, 16, 1
+checkpoint 666
+
+gh_wmma_float v_wmma_f32_16x16x16_fp8_fp8, 48, 50, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 667
+
+gh_wmma_float v_wmma_f32_16x16x16_fp8_bf8, 48, 54, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 668
+
+gh_wmma_float v_wmma_f32_16x16x16_bf8_fp8, 52, 50, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 669
+
+gh_wmma_float v_wmma_f32_16x16x16_bf8_bf8, 52, 54, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 670
 
 .Lfinish:
 s_wait_storecnt 0

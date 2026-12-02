@@ -265,58 +265,6 @@ if(CTS_HAS_CDNA4)
 endif()
 
 if(CTS_HAS_RDNA4)
-
-    fpsan_add_hip_test(fpsan_wmma_gfx12_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_gfx12_acc16_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_acc16_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_gfx12_fp8_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_fp8_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_gfx12_fp8_bf8_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_fp8_bf8_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_gfx12_fp8_mixed_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_fp8_mixed_test.cpp")
-
-    fpsan_add_hip_test(fpsan_wmma_gfx12_w64_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_test.cpp")
-    target_compile_definitions(fpsan_wmma_gfx12_w64_test
-        PRIVATE
-            FPSAN_TEST_GFX12_WAVE64=1
-            FPSAN_TEST_FORCE_WAVE_SIZE=64)
-    fpsan_enable_wave64(fpsan_wmma_gfx12_w64_test)
-
-    fpsan_add_hip_test(fpsan_wmma_gfx12_acc16_w64_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_acc16_test.cpp")
-    target_compile_definitions(fpsan_wmma_gfx12_acc16_w64_test
-        PRIVATE
-            FPSAN_TEST_GFX12_WAVE64=1
-            FPSAN_TEST_FORCE_WAVE_SIZE=64)
-    fpsan_enable_wave64(fpsan_wmma_gfx12_acc16_w64_test)
-
-    fpsan_add_hip_test(fpsan_wmma_gfx12_w64_fp8_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_fp8_test.cpp")
-    target_compile_definitions(fpsan_wmma_gfx12_w64_fp8_test
-        PRIVATE
-            FPSAN_TEST_GFX12_WAVE64=1
-            FPSAN_TEST_FORCE_WAVE_SIZE=64)
-    fpsan_enable_wave64(fpsan_wmma_gfx12_w64_fp8_test)
-
-    fpsan_add_hip_test(fpsan_wmma_gfx12_w64_fp8_bf8_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_fp8_bf8_test.cpp")
-    target_compile_definitions(fpsan_wmma_gfx12_w64_fp8_bf8_test
-        PRIVATE
-            FPSAN_TEST_GFX12_WAVE64=1
-            FPSAN_TEST_FORCE_WAVE_SIZE=64)
-    fpsan_enable_wave64(fpsan_wmma_gfx12_w64_fp8_bf8_test)
-
-    fpsan_add_hip_test(fpsan_wmma_gfx12_w64_fp8_mixed_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/wmma_gfx12_fp8_mixed_test.cpp")
-    target_compile_definitions(fpsan_wmma_gfx12_w64_fp8_mixed_test
-        PRIVATE
-            FPSAN_TEST_GFX12_WAVE64=1
-            FPSAN_TEST_FORCE_WAVE_SIZE=64)
-    fpsan_enable_wave64(fpsan_wmma_gfx12_w64_fp8_mixed_test)
-
     fpsan_add_hip_test(fpsan_swmmac_gfx12_test
         "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_test.cpp")
     fpsan_add_hip_test(fpsan_swmmac_gfx12_h_test
