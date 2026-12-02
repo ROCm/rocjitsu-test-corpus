@@ -26,10 +26,6 @@
       "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
     },
     {
-      "name": "fpsan_cvt_fp8_test",
-      "supported_targets": ["gfx942", "gfx1201", "gfx1250"]
-    },
-    {
       "name": "fpsan_xlane_test",
       "supported_targets": ["gfx1100", "gfx1201", "gfx1250"]
     },
@@ -88,18 +84,6 @@
     {
       "name": "fpsan_swmmac_16x16x64_16_gfx1250_test",
       "supported_targets": ["gfx1250"]
-    },
-    {
-      "name": "fpsan_cvt_fp8_pk_test",
-      "supported_targets": ["gfx942", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_cvt_fp8_pack_test",
-      "supported_targets": ["gfx942", "gfx1201", "gfx1250"]
-    },
-    {
-      "name": "fpsan_cvt_fp8_sr_test",
-      "supported_targets": ["gfx942", "gfx1201", "gfx1250"]
     },
     {
       "name": "fpsan_wmma_gfx11_acc16_test",

@@ -858,3 +858,6 @@
 "cts_tensor_padding_oob_barrier",
 "cts_tensor_gather_scatter",
 "cts_tensor_iteration",
+"cts_fp8_unpack",
+"cts_fp8_pack",
+"cts_fp8_stochastic",

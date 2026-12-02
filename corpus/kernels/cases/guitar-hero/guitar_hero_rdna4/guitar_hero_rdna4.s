@@ -1639,6 +1639,7 @@ s_endpgm
 ; Fixed operand cases from the integer CTS.
 .include "integer_reduction.inc"
 .include "scalar_math.inc"
+.include "shared_fp8.inc"
 
 ; The two packed inputs use the same RNG seed in the CTS.
 .macro gh_cts_fp8_dot_input lane, packed, accum, cc
@@ -1935,7 +1936,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; gfx12 delivers workgroup id X in ttmp9.
-s_mul_i32 s12, ttmp9, 337920
+s_mul_i32 s12, ttmp9, 339456
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -28743,6 +28744,19 @@ gh_pkrtz_pair vcc_lo
 gh_pkrtz_pair vcc
 .endif
 checkpoint 659
+
+.if GUITAR_HERO_WAVE_SIZE == 32
+gh_shared_fp8_inputs vcc_lo
+gh_shared_fp8_unpack vcc_lo, 0
+.else
+gh_shared_fp8_inputs vcc
+gh_shared_fp8_unpack vcc, 0
+.endif
+checkpoint 660
+gh_shared_fp8_pack 0
+checkpoint 661
+gh_shared_fp8_sr 0
+checkpoint 662
 
 .Lfinish:
 s_wait_storecnt 0

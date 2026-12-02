@@ -55,3 +55,6 @@
 "cts_smfmac_32x32x32_bf8_fp8",
 "cts_smfmac_32x32x32_bf8_bf8",
 "cts_pkrtz_f16_f32",
+"cts_fp8_unpack",
+"cts_fp8_pack",
+"cts_fp8_stochastic",

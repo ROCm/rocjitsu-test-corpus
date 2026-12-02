@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 439808
+s_mul_i32 s12, ttmp9, 441344
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64832,6 +64832,15 @@ s_wait_dscnt 0
 set_exec -1
 .Ltensor_iterate_done:
 checkpoint 858
+
+.include "shared_fp8.inc"
+gh_shared_fp8_inputs vcc_lo
+gh_shared_fp8_unpack vcc_lo, 0
+checkpoint 859
+gh_shared_fp8_pack 0
+checkpoint 860
+gh_shared_fp8_sr 0
+checkpoint 861
 
 .Lfinish:
 s_wait_storecnt 0

@@ -106,7 +106,6 @@ endif()
 
 set(CTS_HAS_GFX1250 OFF)
 set(CTS_HAS_CDNA4 OFF)
-set(CTS_HAS_CDNA3 OFF)
 set(CTS_HAS_RDNA4 OFF)
 set(CTS_HAS_RDNA3 OFF)
 set(CTS_HAS_GFX12 OFF)
@@ -123,9 +122,6 @@ foreach(hip_arch IN LISTS CMAKE_HIP_ARCHITECTURES)
     endif()
     if(hip_arch STREQUAL "gfx950")
         set(CTS_HAS_CDNA4 ON)
-    endif()
-    if(hip_arch MATCHES "^gfx94[0-2]$")
-        set(CTS_HAS_CDNA3 ON)
     endif()
     if(hip_arch MATCHES "^gfx120")
         set(CTS_HAS_RDNA4 ON)
@@ -190,16 +186,6 @@ set(CTS_TEST_CASES_DIR "${CMAKE_CURRENT_LIST_DIR}/test_cases")
 fpsan_add_hip_test(fpsan_atomic_test
     "${CTS_TEST_CASES_DIR}/general/fpsan/atomic_test.cpp")
 
-if(CTS_HAS_GFX12 OR CTS_HAS_CDNA3)
-    fpsan_add_hip_test(fpsan_cvt_fp8_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/cvt_fp8_test.cpp")
-    fpsan_add_hip_test(fpsan_cvt_fp8_pk_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/cvt_fp8_pk_test.cpp")
-    fpsan_add_hip_test(fpsan_cvt_fp8_pack_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/cvt_fp8_pack_test.cpp")
-    fpsan_add_hip_test(fpsan_cvt_fp8_sr_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/cvt_fp8_sr_test.cpp")
-endif()
 if(CTS_HAS_RDNA3 OR CTS_HAS_GFX12)
     fpsan_add_hip_test(fpsan_xlane_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")

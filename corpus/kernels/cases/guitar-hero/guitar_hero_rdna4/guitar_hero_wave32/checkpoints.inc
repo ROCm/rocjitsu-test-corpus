@@ -659,3 +659,6 @@
 "cts_f32_wave_reduce",
 "cts_linear_global_transpose",
 "cts_pkrtz_f16_f32",
+"cts_fp8_unpack",
+"cts_fp8_pack",
+"cts_fp8_stochastic",
