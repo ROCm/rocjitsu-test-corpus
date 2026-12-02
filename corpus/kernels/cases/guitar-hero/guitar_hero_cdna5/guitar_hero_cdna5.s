@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 428032
+s_mul_i32 s12, ttmp9, 429056
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64131,6 +64131,90 @@ v_mov_b32 v[.Lresult], v\reg
 .endr
 .Llds_load_done:
 checkpoint 835
+
+.macro gh_flat_aperture_setup
+clear_results
+; Distinct global and LDS addresses across both waves, plus per-lane scratch.
+v_lshlrev_b32 v38, 3, v0
+v_mov_b32 v39, 0
+v_add_nc_u64 v[32:33], s[14:15], v[38:39]
+s_mov_b64 s[18:19], src_shared_base
+v_mov_b32 v34, v38
+v_mov_b32 v35, s19
+v_mov_b32 v36, 0
+v_lshlrev_b32 v37, 20, v3
+v_add_nc_u64 v[36:37], src_flat_scratch_base_lo, v[36:37]
+
+v_mul_lo_u32 v10, 0x00010101, v3
+v_xor_b32 v10, 0x41000000, v10
+.set .Lslot\@, 0
+.irp reg,80,82,84,85,86,87
+v_xor_b32 v\reg, .Lslot\@*0x0103070b, v10
+.set .Lslot\@, .Lslot\@+1
+.endr
+.irp reg,81,83,89
+v_mov_b32 v\reg, 0xa5c39e71
+.endr
+v_mov_b32 v88, v84
+global_store_b64 v38, v[80:81], s[14:15]
+ds_store_b64 v38, v[82:83]
+scratch_store_b64 off, v[88:89], off
+s_wait_storecnt 0
+s_wait_dscnt 0
+.endm
+
+.macro gh_flat_aperture_readback
+global_load_b64 v[40:41], v38, s[14:15]
+ds_load_b64 v[42:43], v38
+scratch_load_b64 v[44:45], off, off
+s_wait_loadcnt 0
+s_wait_dscnt 0
+v_mov_b32 v19, v40
+v_mov_b32 v20, v42
+v_mov_b32 v21, v44
+v_mov_b32 v22, v41
+v_mov_b32 v23, v43
+v_mov_b32 v24, v45
+.endm
+
+gh_memory_region
+gh_flat_aperture_setup
+flat_load_b32 v16, v[32:33]
+flat_load_b32 v17, v[34:35]
+flat_load_b32 v18, v[36:37]
+s_wait_loadcnt 0
+s_wait_dscnt 0
+flat_store_b32 v[32:33], v85
+flat_store_b32 v[34:35], v86
+flat_store_b32 v[36:37], v87
+s_wait_storecnt 0
+s_wait_dscnt 0
+gh_flat_aperture_readback
+checkpoint 836
+
+gh_flat_aperture_setup
+; Select the address and payload by lane modulo three within one FLAT issue.
+; For lane IDs 0 through 31, (43*lane)>>7 is floor(lane/3).
+v_mul_u32_u24 v8, 43, v3
+v_lshrrev_b32 v8, 7, v8
+v_mul_u32_u24 v8, 3, v8
+v_sub_nc_u32 v8, v3, v8
+v_cmp_eq_u32 vcc_lo, 1, v8
+v_cndmask_b32 v50, v32, v34, vcc_lo
+v_cndmask_b32 v51, v33, v35, vcc_lo
+v_cndmask_b32 v52, v85, v86, vcc_lo
+v_cmp_eq_u32 vcc_lo, 2, v8
+v_cndmask_b32 v50, v50, v36, vcc_lo
+v_cndmask_b32 v51, v51, v37, vcc_lo
+v_cndmask_b32 v52, v52, v87, vcc_lo
+flat_load_b32 v16, v[50:51]
+s_wait_loadcnt 0
+s_wait_dscnt 0
+flat_store_b32 v[50:51], v52
+s_wait_storecnt 0
+s_wait_dscnt 0
+gh_flat_aperture_readback
+checkpoint 837
 
 .Lfinish:
 s_wait_storecnt 0
