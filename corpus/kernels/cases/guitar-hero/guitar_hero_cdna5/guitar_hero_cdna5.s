@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 429056
+s_mul_i32 s12, ttmp9, 431104
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64220,6 +64220,99 @@ s_wait_storecnt 0
 s_wait_dscnt 0
 gh_flat_aperture_readback
 checkpoint 837
+
+; Reuse the 4 KiB workspace for each sixteen-lane half. The inputs occupy
+; 1 KiB and the store region occupies 16*160 bytes. Preserve both halves'
+; readback in registers before publishing the checkpoints.
+.macro gh_global_flat_half half, active
+set_exec \half
+v_and_b32 v8, 15, v3
+v_lshlrev_b32 v38, 6, v8
+v_mov_b32 v39, 0
+v_add_nc_u64 v[40:41], s[14:15], v[38:39]
+v_mul_u32_u24 v42, 160, v8
+v_add_nc_u32 v42, 1024, v42
+v_mov_b32 v43, 0
+v_add_nc_u64 v[44:45], s[14:15], v[42:43]
+
+v_mad_u32_u24 v9, v3, 29, 1
+.set .Lbyte\@, 0
+.rept 16
+v_add_nc_u32 v10, .Lbyte\@*17, v9
+gh_transpose_pack 8, 4, 17, 0
+global_store_b32 v38, v64, s[14:15] offset:.Lbyte\@
+.set .Lbyte\@, .Lbyte\@+4
+.endr
+.irp reg,64,65,66,67
+v_mov_b32 v\reg, 0xd7d7d7d7
+.endr
+.set .Lbyte\@, 0
+.rept 10
+global_store_b128 v42, v[64:67], s[14:15] offset:.Lbyte\@
+.set .Lbyte\@, .Lbyte\@+16
+.endr
+s_wait_storecnt 0
+
+set_exec \active
+global_load_b32 v46, v[40:41], off offset:0
+global_load_b64 v[48:49], v[40:41], off offset:4
+global_load_b96 v[52:54], v[40:41], off offset:12
+global_load_b128 v[56:59], v[40:41], off offset:24
+flat_load_b32 v47, v[40:41] offset:40
+s_wait_loadcnt 0
+s_wait_dscnt 0
+.set .Lresult\@, 16
+.irp reg,46,48,49,52,53,54,56,57,58,59,47
+v_mov_b32 v[.Lresult\@], v\reg
+.set .Lresult\@, .Lresult\@+1
+.endr
+global_store_b32 v[44:45], v46, off offset:8
+global_store_b64 v[44:45], v[48:49], off offset:40
+global_store_b96 v[44:45], v[52:54], off offset:72
+global_store_b128 v[44:45], v[56:59], off offset:104
+flat_store_b32 v[44:45], v47 offset:136
+s_wait_storecnt 0
+s_wait_dscnt 0
+
+set_exec \half
+.set .Lword\@, 0
+.rept 40
+global_load_b32 v[80+.Lword\@], v42, s[14:15] offset:4*.Lword\@
+.set .Lword\@, .Lword\@+1
+.if .Lword\@ % 16 == 0
+s_wait_loadcnt 0
+.endif
+.endr
+s_wait_loadcnt 0
+set_exec -1
+.endm
+
+.macro gh_global_flat_readback start, count
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lglobal_flat_readback_done\@
+.set .Lword\@, 0
+.rept \count
+v_mov_b32 v[16+.Lword\@], v[80+\start+.Lword\@]
+.set .Lword\@, .Lword\@+1
+.endr
+.Lglobal_flat_readback_done\@:
+.endm
+
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lglobal_flat_done
+gh_global_flat_half 0x0000ffff, 0x00005555
+gh_global_flat_half 0xffff0000, 0x55550000
+.Lglobal_flat_done:
+checkpoint 838
+gh_global_flat_readback 0, 16
+checkpoint 839
+gh_global_flat_readback 16, 16
+checkpoint 840
+gh_global_flat_readback 32, 8
+checkpoint 841
 
 .Lfinish:
 s_wait_storecnt 0

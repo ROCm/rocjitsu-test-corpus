@@ -12,12 +12,6 @@
   ],
   "tests": [
     {
-      "name": "memory_isa_gfx1250_global_flat_test",
-      "source": "gfx1250/memory_isa/global_flat_memory_test.cpp",
-      "expected_opcodes": ["global_load_b32", "global_load_b64", "global_load_b96", "global_load_b128", "global_store_b32", "global_store_b64", "global_store_b96", "global_store_b128", "flat_load_b32", "flat_store_b32"],
-      "expected_disassembly_patterns": ["global_load_b128.*offset:24", "flat_store_b32.*offset:136"]
-    },
-    {
       "name": "memory_isa_gfx1250_buffer_test",
       "source": "gfx1250/memory_isa/buffer_memory_test.cpp",
       "expected_opcodes": ["buffer_load_u8", "buffer_load_i8", "buffer_load_u16", "buffer_load_i16", "buffer_load_b32", "buffer_load_b64", "buffer_load_b96", "buffer_load_b128", "buffer_store_b8", "buffer_store_b16", "buffer_store_b32", "buffer_store_b64", "buffer_store_b96", "buffer_store_b128"],

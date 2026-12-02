@@ -837,3 +837,7 @@
 "cts_lds_load_widths",
 "cts_flat_aperture_uniform",
 "cts_flat_aperture_mixed",
+"cts_global_flat_load_widths",
+"cts_global_flat_store_bytes_0",
+"cts_global_flat_store_bytes_64",
+"cts_global_flat_store_bytes_128",
