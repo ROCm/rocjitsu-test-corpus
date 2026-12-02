@@ -1,7 +1,0 @@
-{
-  "collection": "memory_isa",
-  "cases": [
-    {"name": "memory_isa_gfx1250_tensor_test", "supported_targets": ["gfx1250"]},
-    {"name": "memory_isa_gfx1250_source_coverage_test", "supported_targets": ["gfx1250"]}
-  ]
-}

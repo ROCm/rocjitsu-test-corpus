@@ -854,3 +854,7 @@
 "cts_buffer_partial_oob",
 "cts_atomic_returns",
 "cts_atomic_contended",
+"cts_tensor_dense",
+"cts_tensor_padding_oob_barrier",
+"cts_tensor_gather_scatter",
+"cts_tensor_iteration",

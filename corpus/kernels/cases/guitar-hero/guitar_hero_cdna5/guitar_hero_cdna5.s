@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 437760
+s_mul_i32 s12, ttmp9, 439808
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64598,6 +64598,240 @@ gh_atomic_old_value_bitmap v16, v41
 gh_atomic_old_value_bitmap v17, v42
 .Latomic_contended_done:
 checkpoint 854
+
+.macro gh_tensor_address global_offset, lds_offset, flags=0
+s_mov_b32 s20, 1|\flags
+s_mov_b32 s21, \lds_offset
+s_add_u32 s22, s14, \global_offset
+s_addc_u32 s23, s15, 0
+s_or_b32 s23, s23, 0x80000000
+.endm
+
+.macro gh_tensor_dims size, x, y, tx, ty, tz, sy, sz=0, flags=0, barrier=0
+s_mov_b32 s24, (\size<<16)|\flags
+s_mov_b32 s25, (\x<<16)|(\barrier>>3)
+s_mov_b32 s26, \y<<16
+s_mov_b32 s27, \tx<<16
+s_mov_b32 s28, \ty|(\tz<<16)
+s_mov_b32 s29, \sy
+s_mov_b32 s30, \sz<<16
+s_mov_b32 s31, 0
+.endm
+
+.macro gh_tensor_higher z, w, sw, tw, sq, q, tq
+s_mov_b32 s32, \z
+s_mov_b32 s33, \w
+s_mov_b32 s34, \sw
+s_mov_b32 s35, \tw<<16
+s_mov_b32 s36, \sq
+s_mov_b32 s37, \q<<16
+s_mov_b32 s38, \tq<<16
+s_mov_b32 s39, 0
+.endm
+
+.macro gh_tensor_transfer op, extended=0
+s_wait_alu 0xfffe
+.if \extended
+\op s[20:23], s[24:31], s[32:35], s[36:39]
+.else
+\op s[20:23], s[24:31]
+.endif
+s_wait_tensorcnt 0
+.endm
+
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltensor_dense_done
+; 2D byte and halfword tiles, 3D dwords, and 5D qwords.
+v_lshlrev_b32 v38, 2, v3
+v_add_nc_u32 v10, 16, v38
+gh_transpose_pack 8, 4, 1, 0
+global_store_b32 v38, v64, s[14:15] scope:SCOPE_SYS
+v_lshlrev_b32 v39, 1, v3
+v_add_nc_u32 v64, 0x4100, v3
+global_store_b16 v39, v64, s[14:15] offset:128 scope:SCOPE_SYS
+v_add_nc_u32 v64, 0x51000000, v3
+global_store_b32 v38, v64, s[14:15] offset:256 scope:SCOPE_SYS
+v_add_nc_u32 v64, 32, v64
+global_store_b32 v38, v64, s[14:15] offset:384 scope:SCOPE_SYS
+v_lshlrev_b32 v39, 3, v3
+v_mov_b32 v65, 0x52000000
+.irp start,0,32,64,96,128,160
+v_add_nc_u32 v64, \start, v3
+global_store_b64 v39, v[64:65], s[14:15] offset:512+8*\start scope:SCOPE_SYS
+.endr
+set_exec 0xff
+v_mov_b32 v64, 0xa5c39e71
+global_store_b32 v38, v64, s[14:15] offset:2048 scope:SCOPE_SYS
+set_exec 0x3f
+v_add_nc_u32 v64, 0x61000000, v3
+ds_store_b32 v38, v64 offset:384
+set_exec -1
+s_wait_storecnt 0
+s_wait_dscnt 0
+
+gh_tensor_address 0, 0
+gh_tensor_dims 0, 7, 4, 5, 3, 0, 11
+gh_tensor_transfer tensor_load_to_lds
+gh_tensor_address 128, 256
+gh_tensor_dims 1, 4, 2, 3, 2, 0, 6
+gh_tensor_transfer tensor_load_to_lds
+gh_tensor_address 256, 64
+gh_tensor_dims 2, 3, 3, 2, 2, 2, 5, 20
+gh_tensor_higher 2, 1, 0, 1, 0, 1, 1
+gh_tensor_transfer tensor_load_to_lds, 1
+gh_tensor_address 512, 128
+gh_tensor_dims 3, 2, 2, 2, 1, 2, 3, 9
+gh_tensor_higher 2, 2, 27, 1, 81, 2, 2
+gh_tensor_transfer tensor_load_to_lds, 1
+gh_tensor_address 2048, 384
+gh_tensor_dims 2, 3, 2, 3, 2, 0, 3
+gh_tensor_transfer tensor_store_from_lds
+
+set_exec 0x7fff
+ds_load_u8 v16, v3
+set_exec 0x3f
+v_lshlrev_b32 v39, 1, v3
+ds_load_u16 v17, v39 offset:256
+set_exec 0xff
+v_lshlrev_b32 v39, 3, v3
+ds_load_b32 v18, v38 offset:64
+ds_load_b64 v[20:21], v39 offset:128
+global_load_b32 v19, v38, s[14:15] offset:2048 scope:SCOPE_SYS
+s_wait_dscnt 0
+s_wait_loadcnt 0
+set_exec -1
+.Ltensor_dense_done:
+checkpoint 855
+
+.macro gh_tensor_seed_dwords address_space, offset, value, mask, varies=1
+set_exec \mask
+.if \varies
+v_add_nc_u32 v64, \value, v3
+.else
+v_mov_b32 v64, \value
+.endif
+.ifc \address_space,lds
+ds_store_b32 v38, v64 offset:\offset
+.else
+global_store_b32 v38, v64, s[14:15] offset:\offset scope:SCOPE_SYS
+.endif
+set_exec -1
+.endm
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltensor_edges_done
+gh_tensor_seed_dwords global, 0, 0x62000000, 0xff
+gh_tensor_seed_dwords global, 64, 0x63000000, 0xff
+gh_tensor_seed_dwords global, 128, 0xa5c39e71, 0x3ff, 0
+gh_tensor_seed_dwords global, 192, 0xa5c39e71, 0xfff, 0
+gh_tensor_seed_dwords lds, 0, 0xa5c39e71, 0x3ff, 0
+gh_tensor_seed_dwords lds, 64, 0xa5c39e71, 0xfff, 0
+gh_tensor_seed_dwords lds, 128, 0x66000000, 0xff
+gh_tensor_seed_dwords lds, 192, 0x67000000, 0xfff
+set_exec 1
+v_mov_b32 v64, 2
+v_mov_b32 v65, 2
+ds_store_b64 v38, v[64:65] offset:320
+set_exec -1
+s_wait_storecnt 0
+s_wait_dscnt 0
+
+gh_tensor_address 0, 0
+gh_tensor_dims 2, 8, 1, 8, 1, 0, 8, 0, (1<<20)|(1<<22)|(1<<25)
+gh_tensor_transfer tensor_load_to_lds
+gh_tensor_address 64, 64
+gh_tensor_dims 2, 3, 2, 4, 3, 0, 3, 0, (1<<18), 320
+gh_tensor_transfer tensor_load_to_lds
+gh_tensor_address 128, 128
+gh_tensor_dims 2, 8, 1, 8, 1, 0, 8, 0, (1<<20)|(1<<22)|(1<<25)
+gh_tensor_transfer tensor_store_from_lds
+gh_tensor_address 192, 192
+gh_tensor_dims 2, 3, 2, 4, 3, 0, 3
+gh_tensor_transfer tensor_store_from_lds
+s_wait_asynccnt 0
+
+set_exec 0x3ff
+ds_load_b32 v16, v38
+global_load_b32 v18, v38, s[14:15] offset:128 scope:SCOPE_SYS
+set_exec 0xfff
+ds_load_b32 v17, v38 offset:64
+global_load_b32 v19, v38, s[14:15] offset:192 scope:SCOPE_SYS
+set_exec 1
+ds_load_b64 v[20:21], v38 offset:320
+s_wait_dscnt 0
+s_wait_loadcnt 0
+set_exec -1
+.Ltensor_edges_done:
+checkpoint 856
+
+.macro gh_tensor_indices first, second, third
+s_mov_b32 s32, \first
+s_mov_b32 s33, \second
+s_mov_b32 s34, \third
+s_mov_b32 s35, 0
+s_mov_b64 s[36:37], 0
+s_mov_b64 s[38:39], 0
+.endm
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltensor_gather_done
+gh_tensor_seed_dwords global, 0, 0x64000000, 0xfff
+gh_tensor_seed_dwords global, 128, 0xa5c39e71, 0xfff, 0
+gh_tensor_seed_dwords global, 256, 0xa5c39e71, 0xfff, 0
+gh_tensor_seed_dwords lds, 128, 0x71000000, 0x3f
+gh_tensor_seed_dwords lds, 160, 0x72000000, 0x3f
+s_wait_storecnt 0
+s_wait_dscnt 0
+gh_tensor_dims 2, 2, 6, 2, 3, 0, 2
+gh_tensor_indices 0x40001, 5, 0
+gh_tensor_address 0, 0, (1<<31)
+gh_tensor_transfer tensor_load_to_lds, 1
+gh_tensor_address 128, 128, (1<<31)
+gh_tensor_transfer tensor_store_from_lds, 1
+gh_tensor_indices 0, 2, 5
+gh_tensor_address 0, 32, (3<<30)
+gh_tensor_transfer tensor_load_to_lds, 1
+gh_tensor_address 256, 160, (3<<30)
+gh_tensor_transfer tensor_store_from_lds, 1
+
+set_exec 0x3f
+ds_load_b32 v16, v38
+ds_load_b32 v17, v38 offset:32
+set_exec 0xfff
+global_load_b32 v18, v38, s[14:15] offset:128 scope:SCOPE_SYS
+global_load_b32 v19, v38, s[14:15] offset:256 scope:SCOPE_SYS
+s_wait_dscnt 0
+s_wait_loadcnt 0
+set_exec -1
+.Ltensor_gather_done:
+checkpoint 857
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltensor_iterate_done
+gh_tensor_seed_dwords global, 0, 0x65000000, 0x3fff
+gh_tensor_seed_dwords lds, 0, 0xa5c39e71, 0xff, 0
+s_wait_storecnt 0
+s_wait_dscnt 0
+gh_tensor_address 0, 0
+gh_tensor_dims 2, 2, 3, 2, 2, 0, 4, 0, (1<<19)
+s_mov_b32 s32, 0
+s_mov_b32 s33, 4
+s_mov_b32 s34, 8
+s_mov_b32 s35, 1<<16
+s_mov_b64 s[36:37], 0
+s_mov_b64 s[38:39], 0
+gh_tensor_transfer tensor_load_to_lds, 1
+set_exec 0xff
+ds_load_b32 v16, v38
+s_wait_dscnt 0
+set_exec -1
+.Ltensor_iterate_done:
+checkpoint 858
 
 .Lfinish:
 s_wait_storecnt 0
