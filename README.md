@@ -108,13 +108,18 @@ launcher or base simulator config and may select multiple suites.
 The base config must match `--target`. For gfx950 use
 `emulation/rocjitsu/tests/race-detector/race_test_config.json` from rocm-systems:
 its 1-XCD/4-CU topology avoids the memory cost of a full MI350X simulation for
-each parallel test. For gfx1151 use `emulation/rocjitsu/configs/gfx1151.json`,
+each parallel test. For gfx1151 use `emulation/rocjitsu/configs/gfx1151_8060s.json`,
 and for gfx1250 use `emulation/rocjitsu/configs/gfx1250_mi455x.json`.
 For gfx942 use
 `emulation/rocjitsu/tests/race-detector/race_test_gfx942_config.json`, supplied
 by the [systems companion](https://github.com/ROCm/rocm-systems/pull/12583).
 It also uses a 1-XCD/4-CU topology and is used for gfx942 race qualification.
-With `ROCM_SYSTEMS` pointing to that checkout, a gfx950 run is:
+
+The `rocjitsu` on `PATH` must include the race plugin changes from
+[rocm-systems#15689](https://github.com/ROCm/rocm-systems/pull/15689).
+Older builds report only the first read in `VmemRaceTest.no_wait_race`, even
+with `wait_checking=on`. With `ROCM_SYSTEMS` pointing to the matching checkout,
+run the gfx950 suite with
 
 ```bash
 ROCM_PATH=/path/to/rocm-sdk \
