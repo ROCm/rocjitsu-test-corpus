@@ -827,3 +827,7 @@
 "cts_sbuffer_b256_soffset",
 "cts_sbuffer_b512",
 "cts_sbuffer_bounds_alignment",
+"cts_scratch_store_bytes_0",
+"cts_scratch_store_bytes_64",
+"cts_scratch_store_bytes_128",
+"cts_scratch_load_widths",

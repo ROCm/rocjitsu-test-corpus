@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 423936
+s_mul_i32 s12, ttmp9, 425984
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63114,8 +63114,8 @@ checkpoint 773
 gh_block_results 16
 checkpoint 774
 
-; Guitar Hero's scratch frame has 16 DWORDs. Use the low bits of the
-; original masks here. The execution harness checks the full masks.
+; Exercise the load and store masks within the first 16 private DWORDs.
+; The execution harness checks the full masks.
 gh_block_data 0x33333333
 .set .Lword, 0
 .rept 4
@@ -63947,6 +63947,85 @@ gh_sbuffer_result 32, 16, 15
 .Lsbuffer_bounds_done:
 checkpoint 827
 
+.macro gh_scratch_readback base
+clear_results
+.set .Lword\@, 0
+.rept 16
+scratch_load_u8 v40, off, off offset:\base+4*.Lword\@
+scratch_load_u8 v41, off, off offset:\base+4*.Lword\@+1
+scratch_load_u8 v42, off, off offset:\base+4*.Lword\@+2
+scratch_load_u8 v43, off, off offset:\base+4*.Lword\@+3
+s_wait_loadcnt 0
+v_lshl_or_b32 v40, v41, 8, v40
+v_lshl_or_b32 v40, v42, 16, v40
+v_lshl_or_b32 v[16+.Lword\@], v43, 24, v40
+.set .Lword\@, .Lword\@+1
+.endr
+.endm
+
+v_mov_b32 v38, 96
+v_mov_b32 v39, 0xd7
+v_mul_lo_u32 v10, 0x00010101, v3
+v_xor_b32 v10, 0x41000000, v10
+.set .Lslot, 0
+.rept 8
+v_xor_b32 v[81+.Lslot], .Lslot*0x0103070b, v10
+.set .Lslot, .Lslot+1
+.endr
+
+; Seed the full private region with byte stores, then observe the
+; memory image independently of the scratch widths under test.
+.set .Lbyte, 0
+.rept 192
+scratch_store_b8 off, v39, off offset:.Lbyte
+.set .Lbyte, .Lbyte+1
+.endr
+s_wait_storecnt 0
+scratch_store_b32 off, v81, off offset:8
+scratch_store_b64 off, v[82:83], off offset:40
+scratch_store_b128 off, v[84:87], off offset:72
+scratch_store_b32 v38, v88, off offset:61
+s_wait_storecnt 0
+
+gh_scratch_readback 0
+checkpoint 828
+gh_scratch_readback 64
+checkpoint 829
+gh_scratch_readback 128
+checkpoint 830
+
+; Change every payload and seed it one byte at a time before the loads.
+.macro gh_scratch_seed_word source, offset
+v_not_b32 v40, \source
+.set .Lbyte\@, 0
+.rept 4
+scratch_store_b8 off, v40, off offset:\offset+.Lbyte\@
+v_lshrrev_b32 v40, 8, v40
+.set .Lbyte\@, .Lbyte\@+1
+.endr
+.endm
+
+gh_scratch_seed_word v81, 8
+gh_scratch_seed_word v82, 40
+gh_scratch_seed_word v83, 44
+gh_scratch_seed_word v84, 72
+gh_scratch_seed_word v85, 76
+gh_scratch_seed_word v86, 80
+gh_scratch_seed_word v87, 84
+gh_scratch_seed_word v88, 157
+s_wait_storecnt 0
+clear_results
+scratch_load_b32 v16, off, off offset:8
+scratch_load_b64 v[18:19], off, off offset:40
+scratch_load_b128 v[20:23], off, off offset:72
+scratch_load_b32 v24, v38, off offset:61
+s_wait_loadcnt 0
+.irp reg,17,18,19,20,21,22,23
+v_mov_b32 v\reg, v[\reg+1]
+.endr
+v_mov_b32 v24, 0
+checkpoint 831
+
 .Lfinish:
 s_wait_storecnt 0
 s_endpgm
@@ -63961,7 +64040,7 @@ s_code_end
 .p2align 6
 .amdhsa_kernel guitar_hero_cdna5
   .amdhsa_group_segment_fixed_size 4096
-  .amdhsa_private_segment_fixed_size 64
+  .amdhsa_private_segment_fixed_size 192
   .amdhsa_kernarg_size 40
   .amdhsa_user_sgpr_count 2
   .amdhsa_user_sgpr_kernarg_segment_ptr 1
@@ -63986,7 +64065,7 @@ amdhsa.kernels:
     .kernarg_segment_size: 40
     .kernarg_segment_align: 8
     .group_segment_fixed_size: 4096
-    .private_segment_fixed_size: 64
+    .private_segment_fixed_size: 192
     .wavefront_size: 32
     .sgpr_count: 80
     .vgpr_count: 160
