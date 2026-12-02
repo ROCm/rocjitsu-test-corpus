@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "target": "gfx1250",
-  "scope": "Selected deterministic CDNA5 functional memory representatives, including executed VBUFFER descriptor modes. Linked runtime images pin exact opcodes and material modifiers, including all four M0[1:0] workgroup-mask values plus wait and barrier lowering. Runtime tests pin destination selection for M0=0, 1, and 2 and visible results for both M0=3 requesters; physical request combining is not observed.",
+  "scope": "Remaining deterministic gfx1250 memory CTS cases. The linked images verify required opcodes and modifiers.",
   "excluded_scope": [
     "the exhaustive cross-product of VBUFFER widths, address modifiers, and descriptor modes",
     "the exhaustive FLAT width, atomic, and modifier matrix across address spaces",

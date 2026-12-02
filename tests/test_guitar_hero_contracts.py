@@ -41,7 +41,8 @@ def test_checkpoint_layout(manifest):
         assert ".private_segment_fixed_size: 0" in assembly
     elif name == "guitar_hero_cdna5":
         assert ".wavefront_size: 32" in assembly
-        assert ".private_segment_fixed_size: 64" in assembly
+        assert ".private_segment_fixed_size: 192" in assembly
+        assert ".group_segment_fixed_size: 8192" in assembly
 
 
 def test_cdna5_scheduling_contract():
@@ -68,7 +69,7 @@ def test_cdna5_scheduling_contract():
         if line.startswith(("v_wmma_", "v_swmmac_")):
             matrices += 1
             assert lines[index + 1:index + 4] == [".rept 8", "v_nop", ".endr"], line
-    assert matrices == 124
+    assert matrices == 126
     assert ".p2alignl 7, 0xbf9f0000\n.rept 96\ns_code_end\n.endr" in assembly
 
 

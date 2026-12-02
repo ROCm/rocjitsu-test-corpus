@@ -63824,12 +63824,15 @@ v_add_nc_u32 v[128+\reg], 17*\reg, v3
 .endr
 .if \signed
 v_wmma_i32_16x16x64_iu8 v[16:23], v[64:71], v[96:103], v[128:135] neg_lo:[1,1,0] clamp
-.else
-v_wmma_i32_16x16x64_iu8 v[16:23], v[64:71], v[96:103], v[128:135]
-.endif
 .rept 8
 v_nop
 .endr
+.else
+v_wmma_i32_16x16x64_iu8 v[16:23], v[64:71], v[96:103], v[128:135]
+.rept 8
+v_nop
+.endr
+.endif
 .Ltr8_wmma_done\@:
 .endm
 
@@ -63856,7 +63859,7 @@ v_and_b32 v11, 0xffff0000, v65
 v_or_b32 v11, 0xcafe, v11
 v_cndmask_b32 v65, v65, v11, vcc_lo
 .endif
-global_store_b64 v38, v[64:65], s[14:15] offset:\offset
+global_store_b64 v38, v[64:65], s[14:15] offset:\offset scope:SCOPE_SE
 .endm
 
 .macro gh_sbuffer_descriptor offset, records, stride=0, flags=0
@@ -63885,15 +63888,17 @@ gh_sbuffer_data 256, 12
 gh_sbuffer_data 512, 13
 gh_sbuffer_data 768, 14
 s_wait_storecnt 0
+s_dcache_inv
+s_wait_kmcnt 0
 gh_sbuffer_descriptor 0, 160
-s_buffer_load_b32 s32, s[20:23], null offset:0
-s_buffer_load_b64 s[34:35], s[20:23], null offset:4
-s_buffer_load_b96 s[36:38], s[20:23], null offset:12
-s_buffer_load_b128 s[40:43], s[20:23], null offset:24
-s_buffer_load_i8 s44, s[20:23], null offset:136
-s_buffer_load_u8 s45, s[20:23], null offset:137
-s_buffer_load_i16 s46, s[20:23], null offset:138
-s_buffer_load_u16 s47, s[20:23], null offset:140
+s_buffer_load_b32 s32, s[20:23], null offset:0 scope:SCOPE_SE
+s_buffer_load_b64 s[34:35], s[20:23], null offset:4 scope:SCOPE_SE
+s_buffer_load_b96 s[36:38], s[20:23], null offset:12 scope:SCOPE_SE
+s_buffer_load_b128 s[40:43], s[20:23], null offset:24 scope:SCOPE_SE
+s_buffer_load_i8 s44, s[20:23], null offset:136 scope:SCOPE_SE
+s_buffer_load_u8 s45, s[20:23], null offset:137 scope:SCOPE_SE
+s_buffer_load_i16 s46, s[20:23], null offset:138 scope:SCOPE_SE
+s_buffer_load_u16 s47, s[20:23], null offset:140 scope:SCOPE_SE
 s_wait_kmcnt 0
 gh_sbuffer_result 32, 16, 1
 gh_sbuffer_result 34, 17, 5
@@ -63904,13 +63909,13 @@ checkpoint 824
 clear_results
 s_cmp_eq_u32 s16, 0
 s_cbranch_scc0 .Lsbuffer_offset_done
-s_buffer_load_b256 s[32:39], s[20:23], null offset:40
+s_buffer_load_b256 s[32:39], s[20:23], null offset:40 scope:SCOPE_SE
 s_wait_kmcnt 0
 gh_sbuffer_result 32, 16, 8
 gh_sbuffer_descriptor 256, 64
 s_mov_b32 s24, 20
 s_wait_alu 0xfffe
-s_buffer_load_b32 s40, s[20:23], s24 offset:12
+s_buffer_load_b32 s40, s[20:23], s24 offset:12 scope:SCOPE_SE
 s_wait_kmcnt 0
 gh_sbuffer_result 40, 24, 1
 .Lsbuffer_offset_done:
@@ -63920,7 +63925,7 @@ clear_results
 s_cmp_eq_u32 s16, 0
 s_cbranch_scc0 .Lsbuffer_b512_done
 gh_sbuffer_descriptor 0, 160
-s_buffer_load_b512 s[32:47], s[20:23], null offset:72
+s_buffer_load_b512 s[32:47], s[20:23], null offset:72 scope:SCOPE_SE
 s_wait_kmcnt 0
 gh_sbuffer_result 32, 16, 16
 .Lsbuffer_b512_done:
@@ -63930,18 +63935,18 @@ clear_results
 s_cmp_eq_u32 s16, 0
 s_cbranch_scc0 .Lsbuffer_bounds_done
 gh_sbuffer_descriptor 512, 32
-s_buffer_load_b128 s[32:35], s[20:23], null offset:24
+s_buffer_load_b128 s[32:35], s[20:23], null offset:24 scope:SCOPE_SE
 s_wait_kmcnt 0
 gh_sbuffer_descriptor 512, 8, 4
-s_buffer_load_b128 s[36:39], s[20:23], null offset:24
+s_buffer_load_b128 s[36:39], s[20:23], null offset:24 scope:SCOPE_SE
 s_wait_kmcnt 0
 gh_sbuffer_descriptor 512, 8, 4, 0x30000000
-s_buffer_load_b128 s[40:43], s[20:23], null offset:24
+s_buffer_load_b128 s[40:43], s[20:23], null offset:24 scope:SCOPE_SE
 s_wait_kmcnt 0
 gh_sbuffer_descriptor 771, 29
-s_buffer_load_u8 s44, s[20:23], null offset:5
-s_buffer_load_u16 s45, s[20:23], null offset:3
-s_buffer_load_b32 s46, s[20:23], null offset:7
+s_buffer_load_u8 s44, s[20:23], null offset:5 scope:SCOPE_SE
+s_buffer_load_u16 s45, s[20:23], null offset:3 scope:SCOPE_SE
+s_buffer_load_b32 s46, s[20:23], null offset:7 scope:SCOPE_SE
 s_wait_kmcnt 0
 gh_sbuffer_result 32, 16, 15
 .Lsbuffer_bounds_done:
