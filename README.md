@@ -9,7 +9,6 @@ for rocjitsu regression coverage. The main pytest entrypoint is `tests/test_corp
 corpus/
   iree/       IREE run-module cases and target configs.
   kernels/    HIP kernel reproducers, CMake runners, and vendored sources.
-  cts/        HIP semantic tests organized by target family.
   dbt/        Offline DBT translation profiles.
   semantics/  Standalone target-specific HIP semantic programs.
   llama/      llama.cpp test-backend-ops cases and vendored GGML sources.
@@ -52,15 +51,9 @@ selections. Accepted inputs do not by themselves establish case qualification.
 
 - `corpus/iree/`: IREE HIP e2e and matmul cases described by JSON files. The
   suite compiles with `iree-compile` and runs with `iree-run-module`.
-- `corpus/kernels/`: standalone HIP kernel reproducers. Current backends include
-  `hip-stream-k`, `hip-matmul`, `hipkittens`, and `rocblas`.
-- `corpus/cts/`: HIP semantic tests organized by target family, including
-  FPSan-derived floating-point cases and standalone integer ISA cases. The
-  gfx1250 integer suite covers the portable RDNA4 integer families, both
-  gfx1250 integer matrix forms, and selected gfx1250-specific instructions. Its
-  build-time coverage gate extracts the gfx1250 image from each linked test
-  executable and verifies that every expected opcode is present in the code
-  that the runtime test executes.
+- `corpus/kernels/`: standalone GPU kernels, including [Guitar Hero](corpus/kernels/cases/guitar-hero/README.md)
+  assembly tests for integer, floating-point, and memory instructions. Other
+  backends include `hip-stream-k`, `hip-matmul`, `hipkittens`, and `rocblas`.
 - `corpus/vulkan/`: pinned Vulkan CTS compute, texel-buffer, and storage-image
   cases for RDNA3, RDNA3.5, and RDNA4 through Mesa RADV. See the
   [build and local smoke-test guide](corpus/vulkan/README.md).
@@ -82,9 +75,9 @@ selections. Accepted inputs do not by themselves establish case qualification.
   with their device assembly pinned per gfx target and an inventory in
   `cases.toml`. See the [regeneration and check workflow](corpus/race/README.md).
 
-`tests/test_corpus.py` discovers and runs the `iree`, `kernels`, `cts`, `dbt`,
+`tests/test_corpus.py` discovers and runs the `iree`, `kernels`, `dbt`,
 `semantics`, `llama`, `vulkan`, `race`, `aql`, and `pm4` suites. By default it
-uses target `gfx1201` and selects the first three; the other suites are opt-in.
+uses target `gfx1201` and selects `iree` and `kernels`. The other suites are opt-in.
 
 ### rocjitsu race-detector integration
 
@@ -304,7 +297,7 @@ Run selected suites:
 rocjitsu --config /path/to/gfx1201.json -- \
   pytest tests/test_corpus.py \
   --target gfx1201 \
-  --suite kernels,cts \
+  --suite iree,kernels \
   --timeout 15
 ```
 
@@ -314,8 +307,8 @@ Run selected cases:
 rocjitsu --config /path/to/gfx1201.json -- \
   pytest tests/test_corpus.py \
   --target gfx1201 \
-  --suite cts \
-  --case fpsan_wmma \
+  --suite kernels \
+  --case guitar_hero \
   --timeout 15
 ```
 
@@ -340,7 +333,7 @@ Useful selectors:
 
 - `--target <gfx target>`: target to run, for example `gfx942`, `gfx950`,
   `gfx1201`, or `gfx1250`.
-- `--suite <iree|kernels|cts|dbt|semantics|llama|vulkan|race|aql|pm4>`: include a suite. Repeat or
+- `--suite <iree|kernels|dbt|semantics|llama|vulkan|race|aql|pm4>`: include a suite. Repeat or
   pass comma-separated values.
 - `--exclude-suite <suite>`: exclude a suite.
 - `--backend <backend>`: include a kernel backend such as `hipkittens`.

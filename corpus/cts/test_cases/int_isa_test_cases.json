@@ -1,9 +1,0 @@
-{
-  "collection": "int_isa",
-  "cases": [
-    {"name": "int_isa_gfx1250_swmmac_i32_16x16x128_iu8_test", "supported_targets": ["gfx1250"]},
-
-    {"name": "int_isa_gfx1250_permlane_test", "supported_targets": ["gfx1250"]},
-    {"name": "int_isa_gfx1250_source_coverage_test", "supported_targets": ["gfx1250"]}
-  ]
-}

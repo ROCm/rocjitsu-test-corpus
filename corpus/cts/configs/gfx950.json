@@ -1,6 +1,0 @@
-{
-  "config_name": "gfx950",
-  "target": "gfx950",
-  "skip_compile_tests": [],
-  "skip_run_tests": []
-}

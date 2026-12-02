@@ -1,6 +1,0 @@
-{
-  "config_name": "gfx1201",
-  "target": "gfx1201",
-  "skip_compile_tests": [],
-  "skip_run_tests": []
-}
