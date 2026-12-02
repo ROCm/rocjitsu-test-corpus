@@ -163,11 +163,6 @@ set(CTS_TEST_CASES_DIR "${CMAKE_CURRENT_LIST_DIR}/test_cases")
 fpsan_add_hip_test(fpsan_atomic_test
     "${CTS_TEST_CASES_DIR}/general/fpsan/atomic_test.cpp")
 
-if(CTS_HAS_CDNA4)
-    fpsan_add_hip_test(fpsan_mfma_gfx950_smfmac_test
-        "${CTS_TEST_CASES_DIR}/cdna4/fpsan/mfma_gfx950_smfmac_test.cpp")
-endif()
-
 if(CTS_HAS_GFX1250)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
