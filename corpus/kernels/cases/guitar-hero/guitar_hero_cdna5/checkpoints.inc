@@ -831,3 +831,7 @@
 "cts_scratch_store_bytes_64",
 "cts_scratch_store_bytes_128",
 "cts_scratch_load_widths",
+"cts_lds_store_bytes_0",
+"cts_lds_store_bytes_64",
+"cts_lds_store_bytes_128",
+"cts_lds_load_widths",

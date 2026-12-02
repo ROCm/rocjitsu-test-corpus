@@ -35,11 +35,6 @@
       "expected_disassembly_patterns": ["buffer_load_b32.*idxen.*offset:4", "buffer_store_b32.*idxen.*offset:8", "buffer_load_b32.*idxen.*offen.*offset:4", "buffer_store_b32.*idxen.*offen.*offset:4"]
     },
     {
-      "name": "memory_isa_gfx1250_lds_test",
-      "source": "gfx1250/memory_isa/lds_memory_test.cpp",
-      "expected_opcodes": ["ds_load_u8", "ds_load_i8", "ds_load_u16", "ds_load_i16", "ds_load_b32", "ds_load_b64", "ds_load_b96", "ds_load_b128", "ds_store_b8", "ds_store_b16", "ds_store_b32", "ds_store_b64", "ds_store_b96", "ds_store_b128", "s_wait_dscnt"]
-    },
-    {
       "name": "memory_isa_gfx1250_atomic_test",
       "source": "gfx1250/memory_isa/memory_atomic_test.cpp",
       "expected_opcodes": ["global_atomic_add_u32", "global_atomic_cmpswap_b32", "global_atomic_add_f32", "global_atomic_min_num_f32", "global_atomic_max_num_f32", "ds_add_rtn_u32"],

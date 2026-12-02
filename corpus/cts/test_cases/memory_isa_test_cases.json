@@ -5,7 +5,6 @@
     {"name": "memory_isa_gfx1250_flat_aperture_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_buffer_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_buffer_modes_test", "supported_targets": ["gfx1250"]},
-    {"name": "memory_isa_gfx1250_lds_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_atomic_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_tensor_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_source_coverage_test", "supported_targets": ["gfx1250"]}

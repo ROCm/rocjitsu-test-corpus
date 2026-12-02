@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 425984
+s_mul_i32 s12, ttmp9, 428032
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64026,6 +64026,112 @@ v_mov_b32 v\reg, v[\reg+1]
 v_mov_b32 v24, 0
 checkpoint 831
 
+.macro gh_lds_readback base
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Llds_readback_done\@
+.set .Lword\@, 0
+.rept 16
+ds_load_u8 v40, v38 offset:\base+4*.Lword\@
+ds_load_u8 v41, v38 offset:\base+4*.Lword\@+1
+ds_load_u8 v42, v38 offset:\base+4*.Lword\@+2
+ds_load_u8 v43, v38 offset:\base+4*.Lword\@+3
+s_wait_dscnt 0
+v_lshl_or_b32 v40, v41, 8, v40
+v_lshl_or_b32 v40, v42, 16, v40
+v_lshl_or_b32 v[16+.Lword\@], v43, 24, v40
+.set .Lword\@, .Lword\@+1
+.endr
+.Llds_readback_done\@:
+.endm
+
+gh_memory_region
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Llds_store_done
+v_lshlrev_b32 v38, 8, v3
+.irp reg,40,41,42,43
+v_mov_b32 v\reg, 0xd7d7d7d7
+.endr
+.set .Lbyte, 0
+.rept 16
+ds_store_b128 v38, v[40:43] offset:.Lbyte
+.set .Lbyte, .Lbyte+16
+.endr
+s_wait_dscnt 0
+
+v_mad_u32_u24 v79, v3, 29, 1
+v_add_nc_u32 v80, 0x1200, v3
+v_cmp_eq_u32 vcc_lo, 0, v3
+v_mov_b32 v11, 0x8001
+v_cndmask_b32 v79, v79, 0x81, vcc_lo
+v_cndmask_b32 v80, v80, v11, vcc_lo
+v_mul_lo_u32 v10, 0x00010101, v3
+v_xor_b32 v10, 0x41000000, v10
+.set .Lslot, 0
+.irp reg,81,82,83,84,85,86,88,89,90,91
+v_xor_b32 v\reg, .Lslot*0x0103070b, v10
+.set .Lslot, .Lslot+1
+.endr
+ds_store_b8 v38, v79 offset:8
+ds_store_b16 v38, v80 offset:40
+ds_store_b32 v38, v81 offset:72
+ds_store_b64 v38, v[82:83] offset:104
+ds_store_b96 v38, v[84:86] offset:136
+ds_store_b128 v38, v[88:91] offset:168
+s_wait_dscnt 0
+.Llds_store_done:
+
+gh_lds_readback 0
+checkpoint 832
+gh_lds_readback 64
+checkpoint 833
+gh_lds_readback 128
+checkpoint 834
+
+; The load addresses refer to a separate region initialized by byte stores.
+.macro gh_lds_seed source, offset, count
+v_mov_b32 v40, \source
+.set .Lbyte\@, 0
+.rept \count
+ds_store_b8 v38, v40 offset:192+\offset+.Lbyte\@
+v_lshrrev_b32 v40, 8, v40
+.set .Lbyte\@, .Lbyte\@+1
+.endr
+.endm
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Llds_load_done
+gh_lds_seed v79, 0, 1
+gh_lds_seed v80, 2, 2
+gh_lds_seed v81, 4, 4
+gh_lds_seed v82, 8, 4
+gh_lds_seed v83, 12, 4
+gh_lds_seed v84, 16, 4
+gh_lds_seed v85, 20, 4
+gh_lds_seed v86, 24, 4
+gh_lds_seed v88, 32, 4
+gh_lds_seed v89, 36, 4
+gh_lds_seed v90, 40, 4
+gh_lds_seed v91, 44, 4
+s_wait_dscnt 0
+ds_load_u8 v16, v38 offset:192
+ds_load_i8 v17, v38 offset:192
+ds_load_u16 v18, v38 offset:194
+ds_load_i16 v19, v38 offset:194
+ds_load_b32 v20, v38 offset:196
+ds_load_b64 v[40:41], v38 offset:200
+ds_load_b96 v[42:44], v38 offset:208
+ds_load_b128 v[48:51], v38 offset:224
+s_wait_dscnt 0
+.set .Lresult, 21
+.irp reg,40,41,42,43,44,48,49,50,51
+v_mov_b32 v[.Lresult], v\reg
+.set .Lresult, .Lresult+1
+.endr
+.Llds_load_done:
+checkpoint 835
+
 .Lfinish:
 s_wait_storecnt 0
 s_endpgm
@@ -64039,7 +64145,7 @@ s_code_end
 .rodata
 .p2align 6
 .amdhsa_kernel guitar_hero_cdna5
-  .amdhsa_group_segment_fixed_size 4096
+  .amdhsa_group_segment_fixed_size 8192
   .amdhsa_private_segment_fixed_size 192
   .amdhsa_kernarg_size 40
   .amdhsa_user_sgpr_count 2
@@ -64064,7 +64170,7 @@ amdhsa.kernels:
     .symbol: guitar_hero_cdna5.kd
     .kernarg_segment_size: 40
     .kernarg_segment_align: 8
-    .group_segment_fixed_size: 4096
+    .group_segment_fixed_size: 8192
     .private_segment_fixed_size: 192
     .wavefront_size: 32
     .sgpr_count: 80
