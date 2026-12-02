@@ -26,7 +26,7 @@ def _isolate_case_timeout(monkeypatch) -> None:
 
 def test_configs_preserve_every_moved_gtest() -> None:
     configs = race.load_target_configs(race.default_config_files())
-    expected_counts = {"gfx942": 14, "gfx950": 93, "gfx1151": 35, "gfx1250": 175}
+    expected_counts = {"gfx942": 14, "gfx950": 95, "gfx1151": 35, "gfx1250": 175}
 
     for target, expected_count in expected_counts.items():
         cases = race.discover(make_target_spec(target), configs)
@@ -89,7 +89,10 @@ def test_run_honors_run_exclusions(tmp_path: Path, monkeypatch, target: str) -> 
         race.run(control, build_result, context)
 
 
-def test_materialize_config_adds_required_race_plugin(tmp_path: Path) -> None:
+@pytest.mark.parametrize("lds_waw", [False, True])
+def test_materialize_config_adds_required_race_plugin(
+    tmp_path: Path, lds_waw: bool
+) -> None:
     base = tmp_path / "base.json"
     output = tmp_path / "case" / "config.json"
     sink = tmp_path / "case" / "plugins"
@@ -97,14 +100,66 @@ def test_materialize_config_adds_required_race_plugin(tmp_path: Path) -> None:
     sink.mkdir()
     _write_base_config(base, "gfx950", max_ticks=123, wait_checking="off")
 
-    race._materialize_config(base, output, sink, target="gfx950")
+    race._materialize_config(base, output, sink, target="gfx950", lds_waw=lds_waw)
 
     value = json.loads(output.read_text(encoding="utf-8"))
     assert value["max_ticks"] == 123
     assert value["wait_checking"] == "on"
     assert value["require_all_plugins"] is True
-    assert value["plugins"] == {"race": {}}
+    assert value["plugins"] == {"race": {"lds_waw": True} if lds_waw else {}}
     assert value["sinks"] == {"types": ["file"], "dir": str(sink)}
+
+
+@pytest.mark.parametrize(
+    "waw_tests",
+    [
+        "vgpr_waitcnt",
+        [1],
+        [""],
+        ["vgpr_waitcnt", "vgpr_waitcnt"],
+        ["misspelled_case"],
+    ],
+)
+def test_config_rejects_invalid_lds_waw_tests(tmp_path: Path, waw_tests) -> None:
+    with pytest.raises(ValueError, match="lds_waw_tests"):
+        _configs_with_exclusions(tmp_path, "gfx950", lds_waw_tests=waw_tests)
+
+
+def test_run_enables_lds_waw_only_for_listed_cases(tmp_path: Path, monkeypatch) -> None:
+    configs = _configs_with_exclusions(
+        tmp_path, "gfx950", lds_waw_tests=["vgpr_waitcnt_race"]
+    )
+    default_case, waw_case = race.discover(make_target_spec("gfx950"), configs)
+    base = tmp_path / "base.json"
+    _write_base_config(base, "gfx950")
+    monkeypatch.setenv("ROCJITSU_RACE_CONFIG", str(base))
+    context = RunContext(
+        repo_root=race.REPO_ROOT,
+        artifact_directory=tmp_path / "artifacts",
+        skip_all_runs=False,
+        run_wrapper="rocjitsu --config {config} --",
+    )
+    seen_plugins: dict[str, dict] = {}
+
+    def capture_config(command, *, cwd, env, **kwargs):
+        config = json.loads((cwd / "config.json").read_text(encoding="utf-8"))
+        seen_plugins[cwd.name] = config["plugins"]
+        (Path(env["RJ_SINK_DIR"]) / "race.log").write_text(
+            '[rocjitsu] Kernel dispatch: "test_kernel" symbol="test_kernel"\n',
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(race, "_run_command", capture_config)
+    monkeypatch.setattr(race, "_validate_gtest_report", lambda *args: None)
+    build_result = BuildResult(build_dir=None, executable_path=tmp_path / "race-test")
+
+    race.run(default_case, build_result, context)
+    race.run(waw_case, build_result, context)
+
+    assert seen_plugins == {
+        "vgpr_waitcnt": {"race": {}},
+        "vgpr_waitcnt_race": {"race": {"lds_waw": True}},
+    }
 
 
 def test_materialize_config_rejects_preconfigured_plugins(tmp_path: Path) -> None:
