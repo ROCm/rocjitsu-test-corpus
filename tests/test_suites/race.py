@@ -104,6 +104,10 @@ def load_target_configs(config_files: tuple[str, ...] | list[str]) -> list[dict]
             raise ValueError(f"{config['_path']} field 'cases' contains duplicates")
         waw_tests = config.get("lds_waw_tests", [])
         validate_string_list(config["_path"], waw_tests, "lds_waw_tests")
+        if len(waw_tests) != len(set(waw_tests)):
+            raise ValueError(
+                f"{config['_path']} field 'lds_waw_tests' contains duplicates"
+            )
         if unknown := set(waw_tests) - set(cases):
             raise ValueError(
                 f"{config['_path']} field 'lds_waw_tests' names unknown cases: "
