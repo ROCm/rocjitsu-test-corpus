@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 453632
+s_mul_i32 s12, ttmp9, 454656
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64984,6 +64984,57 @@ checkpoint 884
 .include "float_atomics.inc"
 gh_float_atomics 1250, 32, ttmp9
 checkpoint 885
+
+; Exercise the wave32 compatibility instruction with distinct source and
+; destination registers and with both full and partial EXEC.
+clear_results
+v_or_b32 v8, 0x5a5a0000, v3
+v_or_b32 v16, 0xa5a50000, v3
+v_or_b32 v17, 0xc3c30000, v3
+v_permlane64_b32 v16, v8
+set_exec 0x80000001
+v_permlane64_b32 v17, v8
+set_exec -1
+checkpoint 886
+
+; Sparse IU8 fragment layout used by the hardware-reference kernels.
+; Each byte in A is 1 + row + compressed K, and B is 1 + column + K.
+; Lane halves alternate at 16 A bytes and 32 B bytes. Selector words
+; cover 16 groups per lane half independently of the A byte locations.
+clear_results
+v_and_b32 v4, 15, v3
+v_and_b32 v5, 16, v3
+v_add_nc_u32 v6, v4, v5
+v_add_nc_u32 v5, v6, v5
+v_mul_lo_u32 v6, 0x01010101, v6
+v_mul_lo_u32 v5, 0x01010101, v5
+.set gh_sparse_word, 0
+.rept 8
+.set gh_sparse_ck, 4 * gh_sparse_word + 16 * (gh_sparse_word / 4)
+v_add_nc_u32 v[64+gh_sparse_word], 0x04030201 + 0x01010101 * gh_sparse_ck, v6
+.set gh_sparse_word, gh_sparse_word + 1
+.endr
+.set gh_sparse_word, 0
+.rept 16
+.set gh_sparse_k, 4 * gh_sparse_word + 32 * (gh_sparse_word / 8)
+v_add_nc_u32 v[96+gh_sparse_word], 0x04030201 + 0x01010101 * gh_sparse_k, v5
+.set gh_sparse_word, gh_sparse_word + 1
+.endr
+v_cmp_ge_u32 vcc_lo, v3, 16
+v_mov_b32 v8, 0xe49d8ce4
+v_mov_b32 v9, 0x9d8ce49d
+v_cndmask_b32 v144, v8, v9, vcc_lo
+v_mov_b32 v8, 0x8ce49d8c
+v_mov_b32 v9, 0xe49d8ce4
+v_cndmask_b32 v145, v8, v9, vcc_lo
+.irp reg,16,17,18,19,20,21,22,23
+v_mov_b32 v\reg, 7
+.endr
+v_swmmac_i32_16x16x128_iu8 v[16:23], v[64:71], v[96:111], v[144:145]
+.rept 8
+v_nop
+.endr
+checkpoint 887
 
 .Lfinish:
 s_wait_storecnt 0

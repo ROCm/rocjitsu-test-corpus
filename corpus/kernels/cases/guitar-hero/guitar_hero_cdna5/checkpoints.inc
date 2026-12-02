@@ -885,3 +885,5 @@
 "cts_wmma_scale32_32x16_fp4_e4m3",
 "cts_wmma_scale16_32x16_fp4_e4m3",
 "cts_float_atomic_contention",
+"cts_permlane64_wave32_distinct_dst",
+"cts_swmmac_iu8_coordinate_layout",
