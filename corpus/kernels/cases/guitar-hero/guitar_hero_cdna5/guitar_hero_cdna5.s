@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 421888
+s_mul_i32 s12, ttmp9, 423936
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63842,6 +63842,110 @@ checkpoint 822
 .include "packed_fp16.inc"
 gh_pkrtz_pair vcc_lo
 checkpoint 823
+
+.macro gh_sbuffer_data offset, salt
+v_lshlrev_b32 v38, 3, v3
+v_mad_u32_u24 v10, v38, 17, 1+29*\salt
+gh_transpose_pack 8, 8, 17, 0
+.if \salt == 11
+; Replace bytes 136 through 141 with the directed sign-extension inputs.
+v_cmp_eq_u32 vcc_lo, 17, v3
+v_mov_b32 v11, 0x8001fe81
+v_cndmask_b32 v64, v64, v11, vcc_lo
+v_and_b32 v11, 0xffff0000, v65
+v_or_b32 v11, 0xcafe, v11
+v_cndmask_b32 v65, v65, v11, vcc_lo
+.endif
+global_store_b64 v38, v[64:65], s[14:15] offset:\offset
+.endm
+
+.macro gh_sbuffer_descriptor offset, records, stride=0, flags=0
+s_add_u32 s20, s14, \offset
+s_addc_u32 s21, s15, 0
+s_or_b32 s21, s21, (\records&127)<<25
+s_mov_b32 s22, \records>>7
+s_mov_b32 s23, (\stride<<12)|\flags
+s_wait_alu 0xfffe
+.endm
+
+.macro gh_sbuffer_result source, dest, count
+.set .Lword\@, 0
+.rept \count
+v_mov_b32 v[\dest+.Lword\@], s[\source+.Lword\@]
+.set .Lword\@, .Lword\@+1
+.endr
+.endm
+
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lsbuffer_widths_done
+gh_sbuffer_data 0, 11
+gh_sbuffer_data 256, 12
+gh_sbuffer_data 512, 13
+gh_sbuffer_data 768, 14
+s_wait_storecnt 0
+gh_sbuffer_descriptor 0, 160
+s_buffer_load_b32 s32, s[20:23], null offset:0
+s_buffer_load_b64 s[34:35], s[20:23], null offset:4
+s_buffer_load_b96 s[36:38], s[20:23], null offset:12
+s_buffer_load_b128 s[40:43], s[20:23], null offset:24
+s_buffer_load_i8 s44, s[20:23], null offset:136
+s_buffer_load_u8 s45, s[20:23], null offset:137
+s_buffer_load_i16 s46, s[20:23], null offset:138
+s_buffer_load_u16 s47, s[20:23], null offset:140
+s_wait_kmcnt 0
+gh_sbuffer_result 32, 16, 1
+gh_sbuffer_result 34, 17, 5
+gh_sbuffer_result 40, 22, 8
+.Lsbuffer_widths_done:
+checkpoint 824
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lsbuffer_offset_done
+s_buffer_load_b256 s[32:39], s[20:23], null offset:40
+s_wait_kmcnt 0
+gh_sbuffer_result 32, 16, 8
+gh_sbuffer_descriptor 256, 64
+s_mov_b32 s24, 20
+s_wait_alu 0xfffe
+s_buffer_load_b32 s40, s[20:23], s24 offset:12
+s_wait_kmcnt 0
+gh_sbuffer_result 40, 24, 1
+.Lsbuffer_offset_done:
+checkpoint 825
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lsbuffer_b512_done
+gh_sbuffer_descriptor 0, 160
+s_buffer_load_b512 s[32:47], s[20:23], null offset:72
+s_wait_kmcnt 0
+gh_sbuffer_result 32, 16, 16
+.Lsbuffer_b512_done:
+checkpoint 826
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lsbuffer_bounds_done
+gh_sbuffer_descriptor 512, 32
+s_buffer_load_b128 s[32:35], s[20:23], null offset:24
+s_wait_kmcnt 0
+gh_sbuffer_descriptor 512, 8, 4
+s_buffer_load_b128 s[36:39], s[20:23], null offset:24
+s_wait_kmcnt 0
+gh_sbuffer_descriptor 512, 8, 4, 0x30000000
+s_buffer_load_b128 s[40:43], s[20:23], null offset:24
+s_wait_kmcnt 0
+gh_sbuffer_descriptor 771, 29
+s_buffer_load_u8 s44, s[20:23], null offset:5
+s_buffer_load_u16 s45, s[20:23], null offset:3
+s_buffer_load_b32 s46, s[20:23], null offset:7
+s_wait_kmcnt 0
+gh_sbuffer_result 32, 16, 15
+.Lsbuffer_bounds_done:
+checkpoint 827
 
 .Lfinish:
 s_wait_storecnt 0

@@ -1,7 +1,6 @@
 {
   "collection": "memory_isa",
   "cases": [
-    {"name": "memory_isa_gfx1250_s_buffer_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_global_flat_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_flat_aperture_test", "supported_targets": ["gfx1250"]},
     {"name": "memory_isa_gfx1250_buffer_test", "supported_targets": ["gfx1250"]},

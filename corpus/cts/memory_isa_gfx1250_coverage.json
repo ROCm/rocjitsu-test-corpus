@@ -1,9 +1,9 @@
 {
   "schema_version": 2,
   "target": "gfx1250",
-  "scope": "Selected deterministic CDNA5 functional memory representatives, including S_BUFFER and executed VBUFFER descriptor modes, FLAT aperture routing, and clustered dispatch. Linked runtime images pin exact opcodes and material modifiers, including all four M0[1:0] workgroup-mask values plus wait and barrier lowering. Runtime tests pin destination selection for M0=0, 1, and 2 and visible results for both M0=3 requesters; physical request combining is not observed.",
+  "scope": "Selected deterministic CDNA5 functional memory representatives, including executed VBUFFER descriptor modes, FLAT aperture routing, and clustered dispatch. Linked runtime images pin exact opcodes and material modifiers, including all four M0[1:0] workgroup-mask values plus wait and barrier lowering. Runtime tests pin destination selection for M0=0, 1, and 2 and visible results for both M0=3 requesters; physical request combining is not observed.",
   "excluded_scope": [
-    "the exhaustive cross-product of S_BUFFER and VBUFFER widths, address modifiers, and descriptor modes",
+    "the exhaustive cross-product of VBUFFER widths, address modifiers, and descriptor modes",
     "the exhaustive FLAT width, atomic, and modifier matrix across address spaces",
     "the exhaustive atomic type and address-space matrix",
     "cluster-mask cross-products for clusters larger than two workgroups",
@@ -11,12 +11,6 @@
     "prefetch, MWAIT, fault-delivery, and timing behavior"
   ],
   "tests": [
-    {
-      "name": "memory_isa_gfx1250_s_buffer_test",
-      "source": "gfx1250/memory_isa/s_buffer_memory_test.cpp",
-      "expected_opcodes": ["s_buffer_load_b32", "s_buffer_load_b64", "s_buffer_load_b96", "s_buffer_load_b128", "s_buffer_load_b256", "s_buffer_load_b512", "s_buffer_load_i8", "s_buffer_load_u8", "s_buffer_load_i16", "s_buffer_load_u16", "s_wait_kmcnt"],
-      "expected_disassembly_patterns": ["s_buffer_load_b512.*0x48", "s_buffer_load_b32.*offset:0xc", "s_buffer_load_b128.*0x18"]
-    },
     {
       "name": "memory_isa_gfx1250_global_flat_test",
       "source": "gfx1250/memory_isa/global_flat_memory_test.cpp",

@@ -823,3 +823,7 @@
 "cts_iu8_wmma_tr8_unsigned",
 "cts_iu8_wmma_tr8_signed",
 "cts_pkrtz_f16_f32",
+"cts_sbuffer_widths",
+"cts_sbuffer_b256_soffset",
+"cts_sbuffer_b512",
+"cts_sbuffer_bounds_alignment",
