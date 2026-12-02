@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 420352
+s_mul_i32 s12, ttmp9, 421376
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63773,6 +63773,71 @@ clear_results
 v_cvt_scale_pk16_f16_bf6 v[16:23], v[64:66], s20
 v_cvt_scale_pk16_bf16_bf6 v[24:31], v[64:66], s20
 checkpoint 820
+
+; Write four K-major 16x16 byte tiles per factor. TR8 supplies the
+; interleaved K fragments consumed by the dense IU8 matrix instruction.
+.macro gh_tr8_iu8_pack dst, base, factor, tile
+.set .Lelement\@, 0
+.rept 8
+.if .Lelement\@ % 4 == 0
+v_mov_b32 v[\dst+.Lelement\@/4], 0
+.endif
+v_add_nc_u32 v13, \factor*.Lelement\@+3*\tile, \base
+v_and_b32 v13, 15, v13
+v_sub_nc_u32 v13, v13, 7
+v_and_b32 v13, 255, v13
+v_lshl_or_b32 v[\dst+.Lelement\@/4], v13, 8*(.Lelement\@%4), v[\dst+.Lelement\@/4]
+.set .Lelement\@, .Lelement\@+1
+.endr
+.endm
+
+.macro gh_tr8_iu8_wmma signed
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltr8_wmma_done\@
+
+; At each address, K=(lane&7)+8*(lane>>4), dimension=8*((lane>>3)&1).
+v_lshrrev_b32 v8, 1, v3
+v_and_b32 v8, 8, v8
+v_and_b32 v7, 7, v3
+v_or_b32 v8, v8, v7
+v_and_b32 v7, 8, v3
+v_lshl_or_b32 v38, v8, 4, v7
+v_mad_u32_u24 v9, v8, 5, v7
+v_mad_u32_u24 v9, v7, 2, v9
+v_mad_u32_u24 v10, v8, 3, v7
+v_mad_u32_u24 v10, v7, 6, v10
+.irp tile,0,1,2,3
+gh_tr8_iu8_pack 64, v9, 3, \tile
+gh_tr8_iu8_pack 66, v10, 7, \tile
+global_store_b64 v38, v[64:65], s[14:15] offset:256*\tile
+global_store_b64 v38, v[66:67], s[14:15] offset:1024+256*\tile
+.endr
+s_wait_storecnt 0
+.irp tile,0,1,2,3
+global_load_tr8_b64 v[64+2*\tile:65+2*\tile], v38, s[14:15] offset:256*\tile
+global_load_tr8_b64 v[96+2*\tile:97+2*\tile], v38, s[14:15] offset:1024+256*\tile
+.endr
+s_wait_loadcnt 0
+.irp reg,0,1,2,3,4,5,6,7
+v_add_nc_u32 v[128+\reg], 17*\reg, v3
+.endr
+.if \signed
+v_wmma_i32_16x16x64_iu8 v[16:23], v[64:71], v[96:103], v[128:135] neg_lo:[1,1,0] clamp
+.else
+v_wmma_i32_16x16x64_iu8 v[16:23], v[64:71], v[96:103], v[128:135]
+.endif
+.rept 8
+v_nop
+.endr
+.Ltr8_wmma_done\@:
+.endm
+
+gh_memory_region
+gh_tr8_iu8_wmma 0
+checkpoint 821
+gh_tr8_iu8_wmma 1
+checkpoint 822
 
 .Lfinish:
 s_wait_storecnt 0

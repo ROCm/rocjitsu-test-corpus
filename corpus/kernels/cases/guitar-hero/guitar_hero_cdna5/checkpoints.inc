@@ -820,3 +820,5 @@
 "cts_scale_unpack_fp6_f16_bf16",
 "cts_scale_unpack_bf6_f32",
 "cts_scale_unpack_bf6_f16_bf16",
+"cts_iu8_wmma_tr8_unsigned",
+"cts_iu8_wmma_tr8_signed",

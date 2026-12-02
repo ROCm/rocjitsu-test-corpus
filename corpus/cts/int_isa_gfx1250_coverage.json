@@ -1,13 +1,8 @@
 {
   "schema_version": 2,
   "target": "gfx1250",
-  "scope": "RDNA4-parity integer semantic families that compile for gfx1250, both gfx1250 integer matrix instructions, and selected gfx1250-specific integer instructions. Expected opcodes are checked in the linked runtime images.",
+  "scope": "Remaining gfx1250 integer CTS opcodes checked in the linked runtime images.",
   "tests": [
-    {
-      "name": "int_isa_gfx1250_wmma_i32_16x16x64_iu8_test",
-      "source": "gfx1250/int_isa/wmma_i32_16x16x64_iu8_test.cpp",
-      "expected_opcodes": ["global_load_tr8_b64", "v_wmma_i32_16x16x64_iu8"]
-    },
     {
       "name": "int_isa_gfx1250_swmmac_i32_16x16x128_iu8_test",
       "source": "gfx1250/int_isa/swmmac_i32_16x16x128_iu8_test.cpp",
