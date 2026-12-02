@@ -180,15 +180,22 @@ protected:
 
   /// A read-modify-write does not retire an unwaited memory result. Check
   /// both accesses and a later consumer, retaining the same producer/context.
-  void ExpectReadModifyWriteAndLaterUse(RaceExpectation expected, const char *later_consumer) {
-    expected.findings = FindingCount::OneOrMore;
-    expected.access = "read";
-    ExpectRace(expected);
-    expected.access = "write";
-    ExpectRace(expected);
-    expected.access = "read";
-    expected.consumer = later_consumer;
-    ExpectRace(expected);
+  void ExpectReadModifyWriteAndLaterUse(const RaceExpectation &rmw, const char *later_consumer) {
+    const RaceLogParseResult parsed = parseRaceLogFromEnvironment();
+    ASSERT_TRUE(parsed.ok()) << parsed.error;
+    EXPECT_EQ(parsed.records.size(), 3u);
+
+    const auto expect_access = [&](const char *access, const char *consumer) {
+      RaceExpectation expected = rmw;
+      expected.findings = FindingCount::OneOrMore;
+      expected.access = access;
+      expected.consumer = consumer;
+      const RaceExpectationMatchResult matched = matchRaceExpectation(parsed.records, expected);
+      EXPECT_TRUE(matched.ok()) << matched.message();
+    };
+    expect_access("read", rmw.consumer);
+    expect_access("write", rmw.consumer);
+    expect_access("read", later_consumer);
   }
 
   /// Expect a race matching any of `alternatives`, for a race whose reported

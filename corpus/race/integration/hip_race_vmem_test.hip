@@ -88,7 +88,6 @@ TEST_F(VmemRaceTest, vmcnt_only) {
 static constexpr rocjitsu::test::RaceExpectation kMissingVmWait{
     .kernel = "explicit_atomic_kernel",
     .type = "VGPR",
-    .access = "read",
     .wave = 0,
     .lane = 0,
     .producer = "global_atomic_add",

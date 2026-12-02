@@ -142,7 +142,6 @@ template <bool VmWait, bool ExpWait, bool Masked> void check_global_atomic_value
 static constexpr RaceExpectation kGlobalAtomicWaitRaceExpectation{
     .kernel = "global_atomic_wait_kernel",
     .type = "VGPR",
-    .access = "read",
     .wave = 0,
     .lane = 0,
     .producer = "global_atomic_add",
