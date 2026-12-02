@@ -1009,7 +1009,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 635904
+s_mul_i32 s12, s68, 637952
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -65742,6 +65742,16 @@ ds_read_b96_tr_b6 v[20:22], v38
 ds_read_b64_tr_b16 v[24:25], v39
 s_waitcnt 0
 checkpoint 1241
+
+.include "cross_lane.inc"
+gh_xlane_read_lanes 950, 64, vcc
+checkpoint 1242
+gh_xlane_swizzle 950
+checkpoint 1243
+gh_xlane_quarters 950, 64, vcc
+checkpoint 1244
+gh_xlane_permlane 950, 64
+checkpoint 1245
 
 .Lfinish:
 s_waitcnt 0

@@ -16,13 +16,13 @@ completed. Identical incorrect results across all groups are not detected.
 
 | Case / executable | Target | Wave size | Checkpoints |
 | --- | --- | ---: | ---: |
-| [guitar_hero](guitar_hero_rdna4/guitar_hero_wave32/) | gfx1201 | 32 | 679 |
-| [guitar_hero_wave64](guitar_hero_rdna4/guitar_hero_wave64/) | gfx1201 | 64 | 679 |
-| [guitar_hero_rdna3](guitar_hero_rdna3/) | gfx1100 | 32 | 661 |
-| [guitar_hero_rdna3_wave64](guitar_hero_rdna3_wave64/) | gfx1100 | 64 | 11 |
+| [guitar_hero](guitar_hero_rdna4/guitar_hero_wave32/) | gfx1201 | 32 | 683 |
+| [guitar_hero_wave64](guitar_hero_rdna4/guitar_hero_wave64/) | gfx1201 | 64 | 683 |
+| [guitar_hero_rdna3](guitar_hero_rdna3/) | gfx1100 | 32 | 665 |
+| [guitar_hero_rdna3_wave64](guitar_hero_rdna3_wave64/) | gfx1100 | 64 | 15 |
 | [guitar_hero_cdna3](guitar_hero_cdna3/) | gfx942 | 64 | 60 |
-| [guitar_hero_cdna4](guitar_hero_cdna4/) | gfx950 | 64 | 1242 |
-| [guitar_hero_cdna5](guitar_hero_cdna5/) | gfx1250 | 32 | 862 |
+| [guitar_hero_cdna4](guitar_hero_cdna4/) | gfx950 | 64 | 1246 |
+| [guitar_hero_cdna5](guitar_hero_cdna5/) | gfx1250 | 32 | 866 |
 
 Each case contains a manifest, checkpoint names and a small runner configuration.
 All runners use [runner.hpp](runner.hpp). The RDNA4 entries share

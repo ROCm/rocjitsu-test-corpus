@@ -106,25 +106,13 @@ endif()
 
 set(CTS_HAS_GFX1250 OFF)
 set(CTS_HAS_CDNA4 OFF)
-set(CTS_HAS_RDNA4 OFF)
-set(CTS_HAS_RDNA3 OFF)
-set(CTS_HAS_GFX12 OFF)
 
 foreach(hip_arch IN LISTS CMAKE_HIP_ARCHITECTURES)
     if(hip_arch STREQUAL "gfx1250")
         set(CTS_HAS_GFX1250 ON)
     endif()
-    if(hip_arch MATCHES "^gfx11")
-        set(CTS_HAS_RDNA3 ON)
-    endif()
-    if(hip_arch MATCHES "^gfx12")
-        set(CTS_HAS_GFX12 ON)
-    endif()
     if(hip_arch STREQUAL "gfx950")
         set(CTS_HAS_CDNA4 ON)
-    endif()
-    if(hip_arch MATCHES "^gfx120")
-        set(CTS_HAS_RDNA4 ON)
     endif()
 endforeach()
 
@@ -169,32 +157,11 @@ function(cts_add_hip_test target_name source)
     add_test(NAME ${target_name} COMMAND ${target_name})
 endfunction()
 
-function(fpsan_enable_wave64 target_name)
-    target_compile_definitions(${target_name} PRIVATE FPSAN_TEST_FORCE_WAVE_SIZE=64)
-    target_compile_options(${target_name} PRIVATE
-        $<$<COMPILE_LANGUAGE:HIP>:-mwavefrontsize64>)
-endfunction()
-
-function(cts_enable_wave64 target_name)
-    target_compile_options(${target_name} PRIVATE
-        $<$<COMPILE_LANGUAGE:HIP>:-mwavefrontsize64>)
-endfunction()
-
 set(CTS_TEST_CASES_DIR "${CMAKE_CURRENT_LIST_DIR}/test_cases")
 
 # Tests shared across supported GPU families.
 fpsan_add_hip_test(fpsan_atomic_test
     "${CTS_TEST_CASES_DIR}/general/fpsan/atomic_test.cpp")
-
-if(CTS_HAS_RDNA3 OR CTS_HAS_GFX12)
-    fpsan_add_hip_test(fpsan_xlane_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")
-endif()
-if(CTS_HAS_RDNA3)
-    fpsan_add_hip_test(fpsan_xlane_w64_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")
-    fpsan_enable_wave64(fpsan_xlane_w64_test)
-endif()
 
 if(CTS_HAS_GFX1250)
     fpsan_add_hip_test(fpsan_wmma_16x16x4_gfx1250_test
@@ -224,19 +191,6 @@ if(CTS_HAS_CDNA4)
         "${CTS_TEST_CASES_DIR}/cdna4/fpsan/mfma_gfx950_scaled_test.cpp")
     fpsan_add_hip_test(fpsan_mfma_gfx950_smfmac_test
         "${CTS_TEST_CASES_DIR}/cdna4/fpsan/mfma_gfx950_smfmac_test.cpp")
-
-    fpsan_add_hip_test(fpsan_xlane_gfx950_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")
-    target_compile_definitions(fpsan_xlane_gfx950_test
-        PRIVATE FPSAN_TEST_FORCE_WAVE_SIZE=64)
-endif()
-
-if(CTS_HAS_RDNA4)
-    fpsan_add_hip_test(fpsan_xlane_gfx12_w64_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")
-    target_compile_definitions(fpsan_xlane_gfx12_w64_test
-        PRIVATE FPSAN_TEST_FORCE_WAVE_SIZE=64)
-    fpsan_enable_wave64(fpsan_xlane_gfx12_w64_test)
 endif()
 
 if(CTS_HAS_GFX1250)

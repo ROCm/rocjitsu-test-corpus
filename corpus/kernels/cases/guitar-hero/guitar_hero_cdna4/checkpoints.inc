@@ -1241,3 +1241,7 @@
 "cts_scaled_sr_pk32_bf16",
 "cts_scaled_sr_fp4",
 "cts_lds_linear_transpose",
+"cts_xlane_reads_ballot",
+"cts_xlane_swizzle_dpp",
+"cts_xlane_quarter_shuffle",
+"cts_xlane_permlane",

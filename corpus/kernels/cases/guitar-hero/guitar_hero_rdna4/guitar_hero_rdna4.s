@@ -1640,6 +1640,7 @@ s_endpgm
 .include "integer_reduction.inc"
 .include "scalar_math.inc"
 .include "shared_fp8.inc"
+.include "cross_lane.inc"
 
 ; The two packed inputs use the same RNG seed in the CTS.
 .macro gh_cts_fp8_dot_input lane, packed, accum, cc
@@ -2003,7 +2004,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; gfx12 delivers workgroup id X in ttmp9.
-s_mul_i32 s12, ttmp9, 347648
+s_mul_i32 s12, ttmp9, 349696
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -28893,6 +28894,15 @@ checkpoint 677
 
 gh_swmmac_float v_swmmac_f32_16x16x32_bf8_bf8, 34, 44, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
 checkpoint 678
+
+gh_xlane_read_lanes 1201, GUITAR_HERO_WAVE_SIZE, \cc
+checkpoint 679
+gh_xlane_swizzle 1201
+checkpoint 680
+gh_xlane_quarters 1201, GUITAR_HERO_WAVE_SIZE, \cc
+checkpoint 681
+gh_xlane_permlane 1201, GUITAR_HERO_WAVE_SIZE
+checkpoint 682
 
 .Lfinish:
 s_wait_storecnt 0

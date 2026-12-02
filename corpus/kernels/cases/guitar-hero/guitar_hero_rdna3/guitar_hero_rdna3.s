@@ -997,7 +997,7 @@ s_load_b32 s11, s[0:1], 24
 s_waitcnt lgkmcnt(0)
 ; With two user SGPRs, gfx11 delivers workgroup id X in s2.
 ; Preserve it before the instruction sweep reuses the input registers.
-s_mul_i32 s12, s48, 338432
+s_mul_i32 s12, s48, 340480
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mul_lo_u32 v1, 0x2c9277b5, v0
@@ -24407,6 +24407,16 @@ checkpoint 659
 
 gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 32, 1, 1, 1
 checkpoint 660
+
+.include "cross_lane.inc"
+gh_xlane_read_lanes 1100, 32, vcc_lo
+checkpoint 661
+gh_xlane_swizzle 1100
+checkpoint 662
+gh_xlane_quarters 1100, 32, vcc_lo
+checkpoint 663
+gh_xlane_permlane 1100, 32
+checkpoint 664
 
 
 .Lfinish:

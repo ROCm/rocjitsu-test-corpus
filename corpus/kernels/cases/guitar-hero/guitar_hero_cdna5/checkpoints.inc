@@ -861,3 +861,7 @@
 "cts_fp8_unpack",
 "cts_fp8_pack",
 "cts_fp8_stochastic",
+"cts_xlane_reads_ballot",
+"cts_xlane_swizzle_dpp",
+"cts_xlane_quarter_shuffle",
+"cts_xlane_permlane",

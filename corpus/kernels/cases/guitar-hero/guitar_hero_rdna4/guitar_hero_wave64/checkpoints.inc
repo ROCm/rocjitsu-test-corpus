@@ -678,3 +678,7 @@
 "cts_swmmac_f32_16x16x32_fp8_bf8",
 "cts_swmmac_f32_16x16x32_bf8_fp8",
 "cts_swmmac_f32_16x16x32_bf8_bf8",
+"cts_xlane_reads_ballot",
+"cts_xlane_swizzle_dpp",
+"cts_xlane_quarter_shuffle",
+"cts_xlane_permlane",

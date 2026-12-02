@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 441344
+s_mul_i32 s12, ttmp9, 443392
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64841,6 +64841,16 @@ gh_shared_fp8_pack 0
 checkpoint 860
 gh_shared_fp8_sr 0
 checkpoint 861
+
+.include "cross_lane.inc"
+gh_xlane_read_lanes 1250, 32, vcc_lo
+checkpoint 862
+gh_xlane_swizzle 1250
+checkpoint 863
+gh_xlane_quarters 1250, 32, vcc_lo
+checkpoint 864
+gh_xlane_permlane 1250, 32
+checkpoint 865
 
 .Lfinish:
 s_wait_storecnt 0

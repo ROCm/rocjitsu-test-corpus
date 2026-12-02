@@ -660,3 +660,7 @@
 "cts_wmma_bf16_disjoint_high",
 "cts_wmma_bf16_tied_low",
 "cts_wmma_bf16_tied_high",
+"cts_xlane_reads_ballot",
+"cts_xlane_swizzle_dpp",
+"cts_xlane_quarter_shuffle",
+"cts_xlane_permlane",
