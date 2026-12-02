@@ -190,10 +190,6 @@ set(CTS_TEST_CASES_DIR "${CMAKE_CURRENT_LIST_DIR}/test_cases")
 fpsan_add_hip_test(fpsan_atomic_test
     "${CTS_TEST_CASES_DIR}/general/fpsan/atomic_test.cpp")
 
-if(CTS_HAS_RDNA3 OR CTS_HAS_GFX12 OR CTS_HAS_CDNA3)
-    fpsan_add_hip_test(fpsan_cvt_test
-        "${CTS_TEST_CASES_DIR}/general/fpsan/cvt_test.cpp")
-endif()
 if(CTS_HAS_GFX12 OR CTS_HAS_CDNA3)
     fpsan_add_hip_test(fpsan_cvt_fp8_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/cvt_fp8_test.cpp")

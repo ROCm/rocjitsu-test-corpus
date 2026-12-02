@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 421376
+s_mul_i32 s12, ttmp9, 421888
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63838,6 +63838,10 @@ gh_tr8_iu8_wmma 0
 checkpoint 821
 gh_tr8_iu8_wmma 1
 checkpoint 822
+
+.include "packed_fp16.inc"
+gh_pkrtz_pair vcc_lo
+checkpoint 823
 
 .Lfinish:
 s_wait_storecnt 0

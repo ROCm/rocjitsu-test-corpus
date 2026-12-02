@@ -658,3 +658,4 @@
 "cts_classify",
 "cts_f32_wave_reduce",
 "cts_linear_global_transpose",
+"cts_pkrtz_f16_f32",

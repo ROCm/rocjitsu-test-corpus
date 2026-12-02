@@ -1935,7 +1935,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; gfx12 delivers workgroup id X in ttmp9.
-s_mul_i32 s12, ttmp9, 337408
+s_mul_i32 s12, ttmp9, 337920
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -28735,6 +28735,14 @@ global_load_tr_b64 v20, v53, s[14:15]
 .endif
 s_wait_loadcnt 0
 checkpoint 658
+
+.include "packed_fp16.inc"
+.if GUITAR_HERO_WAVE_SIZE == 32
+gh_pkrtz_pair vcc_lo
+.else
+gh_pkrtz_pair vcc
+.endif
+checkpoint 659
 
 .Lfinish:
 s_wait_storecnt 0

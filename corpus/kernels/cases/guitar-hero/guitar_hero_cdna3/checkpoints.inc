@@ -54,3 +54,4 @@
 "cts_smfmac_32x32x32_fp8_bf8",
 "cts_smfmac_32x32x32_bf8_fp8",
 "cts_smfmac_32x32x32_bf8_bf8",
+"cts_pkrtz_f16_f32",

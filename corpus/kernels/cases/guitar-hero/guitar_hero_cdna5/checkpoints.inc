@@ -822,3 +822,4 @@
 "cts_scale_unpack_bf6_f16_bf16",
 "cts_iu8_wmma_tr8_unsigned",
 "cts_iu8_wmma_tr8_signed",
+"cts_pkrtz_f16_f32",

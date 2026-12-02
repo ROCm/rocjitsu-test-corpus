@@ -649,3 +649,4 @@
 "cts_ldexp_f64",
 "cts_classify",
 "cts_f32_wave_reduce",
+"cts_pkrtz_f16_f32",
