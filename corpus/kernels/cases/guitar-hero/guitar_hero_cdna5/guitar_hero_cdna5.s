@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 443392
+s_mul_i32 s12, ttmp9, 453120
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64851,6 +64851,135 @@ gh_xlane_quarters 1250, 32, vcc_lo
 checkpoint 864
 gh_xlane_permlane 1250, 32
 checkpoint 865
+
+; Keep every K block active with unit inputs and exactly representable scales.
+; The first scale word encodes A={0.5,1,2,4}, B={2,4,0.5,1}.
+.macro gh_scale_unit_inputs dst, width, fmt
+.set gh_scale_reg, 0
+.rept \width
+.ifc \fmt, FP6
+.if gh_scale_reg % 3 == 0
+v_mov_b32 v[\dst+gh_scale_reg], 0x08208208
+.elseif gh_scale_reg % 3 == 1
+v_mov_b32 v[\dst+gh_scale_reg], 0x82082082
+.else
+v_mov_b32 v[\dst+gh_scale_reg], 0x20820820
+.endif
+.else
+.ifc \fmt, FP4
+v_mov_b32 v[\dst+gh_scale_reg], 0x22222222
+.else
+.ifc \fmt, BF8
+v_mov_b32 v[\dst+gh_scale_reg], 0x3c3c3c3c
+.else
+v_mov_b32 v[\dst+gh_scale_reg], 0x38383838
+.endif
+.endif
+.endif
+.set gh_scale_reg, gh_scale_reg + 1
+.endr
+.endm
+
+.macro gh_scale_bytes afmt, bfmt
+.ifc \afmt, E4M3
+v_mov_b32 v148, 0x48403830
+v_mov_b32 v149, 0x38383838
+.else
+v_mov_b32 v148, 0x81807f7e
+v_mov_b32 v149, 0x7f7f7f7f
+.endif
+.ifc \bfmt, E4M3
+v_mov_b32 v150, 0x38304840
+v_mov_b32 v151, 0x40404040
+.else
+v_mov_b32 v150, 0x7f7e8180
+v_mov_b32 v151, 0x80808080
+.endif
+.endm
+
+.macro gh_scale_accumulator width
+.set gh_scale_reg, 0
+.rept \width
+v_mov_b32 v[128+gh_scale_reg], 0x3f000000
+.set gh_scale_reg, gh_scale_reg + 1
+.endr
+.endm
+
+.macro gh_mixed_scale_case block, afmt, awidth, bfmt, bwidth, ascale, bscale
+gh_scale_unit_inputs 64, \awidth, \afmt
+gh_scale_unit_inputs 96, \bwidth, \bfmt
+gh_scale_bytes \ascale, \bscale
+gh_scale_accumulator 8
+.if \block == 32
+v_wmma_scale_f32_16x16x128_f8f6f4 v[16:23], v[64:64+\awidth-1], v[96:96+\bwidth-1], v[128:135], v148, v150 matrix_a_fmt:MATRIX_FMT_\afmt matrix_b_fmt:MATRIX_FMT_\bfmt matrix_a_scale:MATRIX_SCALE_ROW1 matrix_b_scale:MATRIX_SCALE_ROW0 matrix_a_scale_fmt:MATRIX_SCALE_FMT_\ascale matrix_b_scale_fmt:MATRIX_SCALE_FMT_\bscale
+.rept 8
+v_nop
+.endr
+.else
+v_wmma_scale16_f32_16x16x128_f8f6f4 v[16:23], v[64:64+\awidth-1], v[96:96+\bwidth-1], v[128:135], v[148:149], v[150:151] matrix_a_fmt:MATRIX_FMT_\afmt matrix_b_fmt:MATRIX_FMT_\bfmt matrix_a_scale:MATRIX_SCALE_ROW1 matrix_b_scale:MATRIX_SCALE_ROW0 matrix_a_scale_fmt:MATRIX_SCALE_FMT_\ascale matrix_b_scale_fmt:MATRIX_SCALE_FMT_\bscale
+.rept 8
+v_nop
+.endr
+.endif
+.endm
+
+; The 16x16 forms write eight result VGPRs. Clear the rest of the checkpoint.
+.set gh_scale_reg, 24
+.rept 8
+v_mov_b32 v[gh_scale_reg], 0
+.set gh_scale_reg, gh_scale_reg + 1
+.endr
+gh_mixed_scale_case 32, FP6, 12, FP6, 12, E8, E8
+checkpoint 866
+gh_mixed_scale_case 32, FP4, 8, FP4, 8, E8, E8
+checkpoint 867
+gh_mixed_scale_case 32, FP6, 12, FP4, 8, E8, E8
+checkpoint 868
+gh_mixed_scale_case 32, FP6, 12, FP4, 8, E8, E4M3
+checkpoint 869
+gh_mixed_scale_case 32, FP4, 8, FP6, 12, E4M3, E8
+checkpoint 870
+gh_mixed_scale_case 32, FP8, 16, FP4, 8, E8, E8
+checkpoint 871
+gh_mixed_scale_case 32, FP8, 16, FP6, 12, E8, E8
+checkpoint 872
+gh_mixed_scale_case 32, BF8, 16, FP4, 8, E8, E8
+checkpoint 873
+gh_mixed_scale_case 32, FP4, 8, FP8, 16, E8, E8
+checkpoint 874
+gh_mixed_scale_case 32, FP8, 16, FP4, 8, E8, E4M3
+checkpoint 875
+gh_mixed_scale_case 32, FP4, 8, FP8, 16, E4M3, E8
+checkpoint 876
+gh_mixed_scale_case 16, FP6, 12, FP6, 12, E8, E8
+checkpoint 877
+gh_mixed_scale_case 16, FP4, 8, FP4, 8, E8, E8
+checkpoint 878
+gh_mixed_scale_case 16, FP6, 12, FP4, 8, E8, E8
+checkpoint 879
+gh_mixed_scale_case 16, FP8, 16, FP4, 8, E8, E8
+checkpoint 880
+gh_mixed_scale_case 16, FP8, 16, FP6, 12, E8, E8
+checkpoint 881
+gh_mixed_scale_case 16, FP4, 8, FP8, 16, E8, E8
+checkpoint 882
+
+; The f4-only 32x16 shape uses the same scale bytes and a wider accumulator.
+gh_scale_unit_inputs 64, 16, FP4
+gh_scale_unit_inputs 96, 8, FP4
+gh_scale_bytes E4M3, E4M3
+gh_scale_accumulator 16
+v_wmma_scale_f32_32x16x128_f4 v[16:31], v[64:79], v[96:103], v[128:143], v148, v150 matrix_a_scale_fmt:MATRIX_SCALE_FMT_E4M3 matrix_b_scale_fmt:MATRIX_SCALE_FMT_E4M3
+.rept 8
+v_nop
+.endr
+checkpoint 883
+gh_scale_accumulator 16
+v_wmma_scale16_f32_32x16x128_f4 v[16:31], v[64:79], v[96:103], v[128:143], v[148:149], v[150:151] matrix_a_scale_fmt:MATRIX_SCALE_FMT_E4M3 matrix_b_scale_fmt:MATRIX_SCALE_FMT_E4M3
+.rept 8
+v_nop
+.endr
+checkpoint 884
 
 .Lfinish:
 s_wait_storecnt 0

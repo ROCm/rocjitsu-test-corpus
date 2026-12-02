@@ -163,13 +163,6 @@ set(CTS_TEST_CASES_DIR "${CMAKE_CURRENT_LIST_DIR}/test_cases")
 fpsan_add_hip_test(fpsan_atomic_test
     "${CTS_TEST_CASES_DIR}/general/fpsan/atomic_test.cpp")
 
-if(CTS_HAS_GFX1250)
-    fpsan_add_hip_test(fpsan_wmma_32x16x128_f4_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_32x16x128_f4_gfx1250_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_scale_f8f6f4_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_scale_f8f6f4_gfx1250_test.cpp")
-endif()
-
 if(CTS_HAS_CDNA4)
     fpsan_add_hip_test(fpsan_mfma_gfx950_test
         "${CTS_TEST_CASES_DIR}/cdna4/fpsan/mfma_gfx950_test.cpp")
