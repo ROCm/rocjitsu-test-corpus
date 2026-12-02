@@ -988,6 +988,7 @@ s_mov_b32 exec_lo, -1
 .endm
 
 .include "rdna3_checkpoint.inc"
+.include "rdna3_wmma.inc"
 guitar_hero_rdna3:
 s_mov_b32 s48, s2
 s_load_b128 s[4:7], s[0:1], 0
@@ -996,7 +997,7 @@ s_load_b32 s11, s[0:1], 24
 s_waitcnt lgkmcnt(0)
 ; With two user SGPRs, gfx11 delivers workgroup id X in s2.
 ; Preserve it before the instruction sweep reuses the input registers.
-s_mul_i32 s12, s48, 333312
+s_mul_i32 s12, s48, 338432
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mul_lo_u32 v1, 0x2c9277b5, v0
@@ -24374,6 +24375,39 @@ checkpoint 649
 .include "packed_fp16.inc"
 gh_pkrtz_pair vcc_lo
 checkpoint 650
+
+gh_rdna3_wmma_factors 0
+gh_rdna3_wmma_f32 v_wmma_f32_16x16x16_f16, 32
+checkpoint 651
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 32, 0, 0, 0
+checkpoint 652
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 32, 0, 0, 1
+checkpoint 653
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 32, 0, 1, 0
+checkpoint 654
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 32, 0, 1, 1
+checkpoint 655
+
+gh_rdna3_wmma_factors 1
+gh_rdna3_wmma_f32 v_wmma_f32_16x16x16_bf16, 32
+checkpoint 656
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 32, 1, 0, 0
+checkpoint 657
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 32, 1, 0, 1
+checkpoint 658
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 32, 1, 1, 0
+checkpoint 659
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 32, 1, 1, 1
+checkpoint 660
+
 
 .Lfinish:
 s_waitcnt_vscnt null, 0

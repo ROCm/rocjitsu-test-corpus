@@ -191,39 +191,6 @@ if(CTS_HAS_RDNA3 OR CTS_HAS_GFX12)
         "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")
 endif()
 if(CTS_HAS_RDNA3)
-    fpsan_add_hip_test(fpsan_wmma_gfx11_test
-        "${CTS_TEST_CASES_DIR}/rdna3/fpsan/wmma_gfx11_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_gfx11_acc16_test
-        "${CTS_TEST_CASES_DIR}/rdna3/fpsan/wmma_gfx11_acc16_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_gfx11_tied_test
-        "${CTS_TEST_CASES_DIR}/rdna3/fpsan/wmma_gfx11_tied_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_gfx11_tied_bf16_test
-        "${CTS_TEST_CASES_DIR}/rdna3/fpsan/wmma_gfx11_tied_bf16_test.cpp")
-
-    fpsan_add_hip_test(fpsan_wmma_gfx11_w64_test
-        "${CTS_TEST_CASES_DIR}/rdna3/fpsan/wmma_gfx11_test.cpp")
-    target_compile_definitions(fpsan_wmma_gfx11_w64_test
-        PRIVATE FPSAN_TEST_GFX11_WAVE64=1)
-    fpsan_enable_wave64(fpsan_wmma_gfx11_w64_test)
-
-    fpsan_add_hip_test(fpsan_wmma_gfx11_acc16_w64_test
-        "${CTS_TEST_CASES_DIR}/rdna3/fpsan/wmma_gfx11_acc16_test.cpp")
-    target_compile_definitions(fpsan_wmma_gfx11_acc16_w64_test
-        PRIVATE FPSAN_TEST_GFX11_WAVE64=1)
-    fpsan_enable_wave64(fpsan_wmma_gfx11_acc16_w64_test)
-
-    fpsan_add_hip_test(fpsan_wmma_gfx11_tied_w64_test
-        "${CTS_TEST_CASES_DIR}/rdna3/fpsan/wmma_gfx11_tied_test.cpp")
-    target_compile_definitions(fpsan_wmma_gfx11_tied_w64_test
-        PRIVATE FPSAN_TEST_GFX11_WAVE64=1)
-    fpsan_enable_wave64(fpsan_wmma_gfx11_tied_w64_test)
-
-    fpsan_add_hip_test(fpsan_wmma_gfx11_tied_bf16_w64_test
-        "${CTS_TEST_CASES_DIR}/rdna3/fpsan/wmma_gfx11_tied_bf16_test.cpp")
-    target_compile_definitions(fpsan_wmma_gfx11_tied_bf16_w64_test
-        PRIVATE FPSAN_TEST_GFX11_WAVE64=1)
-    fpsan_enable_wave64(fpsan_wmma_gfx11_tied_bf16_w64_test)
-
     fpsan_add_hip_test(fpsan_xlane_w64_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")
     fpsan_enable_wave64(fpsan_xlane_w64_test)

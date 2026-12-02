@@ -10,14 +10,6 @@
       "supported_targets": ["gfx950"]
     },
     {
-      "name": "fpsan_wmma_gfx11_test",
-      "supported_targets": ["gfx1100"]
-    },
-    {
-      "name": "fpsan_wmma_gfx11_w64_test",
-      "supported_targets": ["gfx1100"]
-    },
-    {
       "name": "fpsan_xlane_w64_test",
       "supported_targets": ["gfx1100"]
     },
@@ -68,30 +60,6 @@
     {
       "name": "fpsan_swmmac_16x16x64_16_gfx1250_test",
       "supported_targets": ["gfx1250"]
-    },
-    {
-      "name": "fpsan_wmma_gfx11_acc16_test",
-      "supported_targets": ["gfx1100"]
-    },
-    {
-      "name": "fpsan_wmma_gfx11_tied_test",
-      "supported_targets": ["gfx1100"]
-    },
-    {
-      "name": "fpsan_wmma_gfx11_tied_bf16_test",
-      "supported_targets": ["gfx1100"]
-    },
-    {
-      "name": "fpsan_wmma_gfx11_acc16_w64_test",
-      "supported_targets": ["gfx1100"]
-    },
-    {
-      "name": "fpsan_wmma_gfx11_tied_w64_test",
-      "supported_targets": ["gfx1100"]
-    },
-    {
-      "name": "fpsan_wmma_gfx11_tied_bf16_w64_test",
-      "supported_targets": ["gfx1100"]
     },
     {
       "name": "fpsan_mfma_gfx950_scaled_test",

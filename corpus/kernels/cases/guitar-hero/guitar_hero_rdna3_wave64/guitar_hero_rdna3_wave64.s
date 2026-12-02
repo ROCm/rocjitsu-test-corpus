@@ -7,6 +7,7 @@
 .type guitar_hero_rdna3_wave64,@function
 .p2align 8
 .include "rdna3_checkpoint.inc"
+.include "rdna3_wmma.inc"
 .include "scalar_math.inc"
 
 guitar_hero_rdna3_wave64:
@@ -14,7 +15,7 @@ s_load_b128 s[4:7], s[0:1], 0
 s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_waitcnt lgkmcnt(0)
-s_mul_i32 s12, s2, 512
+s_mul_i32 s12, s2, 5632
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_and_b32 v3, 63, v0
@@ -24,6 +25,39 @@ v_mov_b32 v61, 0x243f6a88
 clear_results
 gh_classify vcc, 1100, 64, .l
 checkpoint 0
+
+gh_rdna3_wmma_factors 0
+gh_rdna3_wmma_f32 v_wmma_f32_16x16x16_f16, 64
+checkpoint 1
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 64, 0, 0, 0
+checkpoint 2
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 64, 0, 0, 1
+checkpoint 3
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 64, 0, 1, 0
+checkpoint 4
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 64, 0, 1, 1
+checkpoint 5
+
+gh_rdna3_wmma_factors 1
+gh_rdna3_wmma_f32 v_wmma_f32_16x16x16_bf16, 64
+checkpoint 6
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 64, 1, 0, 0
+checkpoint 7
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 64, 1, 0, 1
+checkpoint 8
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 64, 1, 1, 0
+checkpoint 9
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 64, 1, 1, 1
+checkpoint 10
+
 s_waitcnt_vscnt null, 0
 s_endpgm
 .Lend:

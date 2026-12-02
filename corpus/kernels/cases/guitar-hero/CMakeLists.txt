@@ -48,7 +48,7 @@ if("gfx1100" IN_LIST CMAKE_HIP_ARCHITECTURES)
         COMMAND "${GUITAR_HERO_LLD}" -shared
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3.o"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3.hsaco"
-        DEPENDS guitar_hero_rdna3/guitar_hero_rdna3.s scalar_math.inc rdna3_checkpoint.inc packed_fp16.inc
+        DEPENDS guitar_hero_rdna3/guitar_hero_rdna3.s scalar_math.inc rdna3_checkpoint.inc packed_fp16.inc rdna3_wmma.inc
         VERBATIM
     )
     add_custom_target(guitar_hero_rdna3_code_object
@@ -63,7 +63,7 @@ if("gfx1100" IN_LIST CMAKE_HIP_ARCHITECTURES)
         COMMAND "${GUITAR_HERO_LLD}" -shared
             "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3_wave64.o"
             -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna3_wave64.hsaco"
-        DEPENDS guitar_hero_rdna3_wave64/guitar_hero_rdna3_wave64.s scalar_math.inc rdna3_checkpoint.inc
+        DEPENDS guitar_hero_rdna3_wave64/guitar_hero_rdna3_wave64.s scalar_math.inc rdna3_checkpoint.inc rdna3_wmma.inc
         VERBATIM
     )
     add_custom_target(guitar_hero_rdna3_wave64_code_object
