@@ -852,3 +852,5 @@
 "cts_buffer_store_bytes_128",
 "cts_buffer_store_bytes_192",
 "cts_buffer_partial_oob",
+"cts_atomic_returns",
+"cts_atomic_contended",

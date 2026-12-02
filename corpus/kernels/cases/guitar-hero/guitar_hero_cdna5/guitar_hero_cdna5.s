@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 436736
+s_mul_i32 s12, ttmp9, 437760
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64506,6 +64506,98 @@ buffer_load_b128 v[16:19], v38, s[20:23], null offen
 s_wait_loadcnt 0
 .Lbuffer_oob_done:
 checkpoint 852
+
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Latomic_returns_done
+set_exec 1
+v_mov_b32 v38, 0
+v_mov_b32 v39, 0
+v_mov_b32 v32, s14
+v_mov_b32 v33, s15
+v_mov_b32 v40, 0x12345678
+v_mov_b32 v41, 0x80000000
+v_mov_b32 v42, 1.0
+v_mov_b32 v43, 0
+v_mov_b32 v44, 0x7f800000
+v_mov_b32 v45, 0
+global_store_b128 v38, v[40:43], s[14:15]
+global_store_b64 v38, v[44:45], s[14:15] offset:16
+s_wait_storecnt 0
+v_mov_b32 v40, 1
+global_atomic_add_u32 v16, v[32:33], v40, off th:TH_ATOMIC_RETURN
+s_wait_loadcnt 0
+v_mov_b32 v40, 0x76543210
+v_mov_b32 v41, 0x12345679
+global_atomic_cmpswap_b32 v17, v[32:33], v[40:41], off th:TH_ATOMIC_RETURN
+s_wait_loadcnt 0
+v_mov_b32 v40, 0x80000000
+v_mov_b32 v41, 0x7fc12345
+v_mov_b32 v42, 0xff800000
+v_mov_b32 v43, 1
+global_atomic_add_f32 v18, v[32:33], v40, off offset:4 th:TH_ATOMIC_RETURN
+global_atomic_min_num_f32 v19, v[32:33], v41, off offset:8 th:TH_ATOMIC_RETURN
+global_atomic_max_num_f32 v20, v[32:33], v40, off offset:12 th:TH_ATOMIC_RETURN
+global_atomic_add_f32 v21, v[32:33], v42, off offset:16 th:TH_ATOMIC_RETURN
+global_atomic_max_num_f32 v22, v[32:33], v43, off offset:20 th:TH_ATOMIC_RETURN
+s_wait_loadcnt 0
+s_wait_storecnt 0
+global_load_b128 v[40:43], v38, s[14:15]
+global_load_b64 v[44:45], v38, s[14:15] offset:16
+s_wait_loadcnt 0
+.set .Lresult, 23
+.irp reg,40,41,42,43,44,45
+v_mov_b32 v[.Lresult], v\reg
+.set .Lresult, .Lresult+1
+.endr
+set_exec -1
+.Latomic_returns_done:
+checkpoint 853
+
+; Thirty-two returned values cover the full bitmap iff the result is the
+; original permutation 100..131. This avoids making lane order observable.
+.macro gh_atomic_old_value_bitmap dest, old
+v_sub_nc_u32 v4, \old, 100
+v_lshlrev_b32 v5, v4, 1
+v_cmp_le_u32 vcc_lo, v4, 31
+v_cndmask_b32 \dest, 0, v5, vcc_lo
+.irp distance,1,2,4,8,16
+v_xor_b32 v6, \distance, v3
+v_lshlrev_b32 v6, 2, v6
+ds_bpermute_b32 v5, v6, \dest
+s_wait_dscnt 0
+v_or_b32 \dest, \dest, v5
+.endr
+.endm
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Latomic_contended_done
+v_mov_b32 v38, 0
+v_mov_b32 v32, s14
+v_mov_b32 v33, s15
+v_mov_b32 v40, 100
+set_exec 1
+global_store_b32 v38, v40, s[14:15]
+ds_store_b32 v38, v40
+s_wait_storecnt 0
+s_wait_dscnt 0
+set_exec -1
+v_mov_b32 v40, 1
+global_atomic_add_u32 v41, v[32:33], v40, off th:TH_ATOMIC_RETURN
+ds_add_rtn_u32 v42, v38, v40
+s_wait_loadcnt 0
+s_wait_storecnt 0
+s_wait_dscnt 0
+global_load_b32 v18, v38, s[14:15]
+ds_load_b32 v19, v38
+s_wait_loadcnt 0
+s_wait_dscnt 0
+gh_atomic_old_value_bitmap v16, v41
+gh_atomic_old_value_bitmap v17, v42
+.Latomic_contended_done:
+checkpoint 854
 
 .Lfinish:
 s_wait_storecnt 0
