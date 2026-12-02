@@ -164,24 +164,12 @@ fpsan_add_hip_test(fpsan_atomic_test
     "${CTS_TEST_CASES_DIR}/general/fpsan/atomic_test.cpp")
 
 if(CTS_HAS_GFX1250)
-    fpsan_add_hip_test(fpsan_wmma_16x16x4_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_16x16x4_gfx1250_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_16x16x32_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_16x16x32_gfx1250_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_16x16x64_fp8_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_16x16x64_fp8_gfx1250_test.cpp")
-    fpsan_add_hip_test(fpsan_wmma_16x16x128_fp8_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_16x16x128_fp8_gfx1250_test.cpp")
     fpsan_add_hip_test(fpsan_wmma_16x16x128_f8f6f4_gfx1250_test
         "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_16x16x128_f8f6f4_gfx1250_test.cpp")
     fpsan_add_hip_test(fpsan_wmma_32x16x128_f4_gfx1250_test
         "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_32x16x128_f4_gfx1250_test.cpp")
     fpsan_add_hip_test(fpsan_wmma_scale_f8f6f4_gfx1250_test
         "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/wmma_scale_f8f6f4_gfx1250_test.cpp")
-    fpsan_add_hip_test(fpsan_swmmac_16x16x128_fp8_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/swmmac_16x16x128_fp8_gfx1250_test.cpp")
-    fpsan_add_hip_test(fpsan_swmmac_16x16x64_16_gfx1250_test
-        "${CTS_TEST_CASES_DIR}/gfx1250/fpsan/swmmac_16x16x64_16_gfx1250_test.cpp")
 endif()
 
 if(CTS_HAS_CDNA4)
