@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 431104
+s_mul_i32 s12, ttmp9, 433664
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -63862,7 +63862,7 @@ v_cndmask_b32 v65, v65, v11, vcc_lo
 global_store_b64 v38, v[64:65], s[14:15] offset:\offset scope:SCOPE_SE
 .endm
 
-.macro gh_sbuffer_descriptor offset, records, stride=0, flags=0
+.macro gh_buffer_descriptor offset, records, stride=0, flags=0
 s_add_u32 s20, s14, \offset
 s_addc_u32 s21, s15, 0
 s_or_b32 s21, s21, (\records&127)<<25
@@ -63890,7 +63890,7 @@ gh_sbuffer_data 768, 14
 s_wait_storecnt 0
 s_dcache_inv
 s_wait_kmcnt 0
-gh_sbuffer_descriptor 0, 160
+gh_buffer_descriptor 0, 160
 s_buffer_load_b32 s32, s[20:23], null offset:0 scope:SCOPE_SE
 s_buffer_load_b64 s[34:35], s[20:23], null offset:4 scope:SCOPE_SE
 s_buffer_load_b96 s[36:38], s[20:23], null offset:12 scope:SCOPE_SE
@@ -63912,7 +63912,7 @@ s_cbranch_scc0 .Lsbuffer_offset_done
 s_buffer_load_b256 s[32:39], s[20:23], null offset:40 scope:SCOPE_SE
 s_wait_kmcnt 0
 gh_sbuffer_result 32, 16, 8
-gh_sbuffer_descriptor 256, 64
+gh_buffer_descriptor 256, 64
 s_mov_b32 s24, 20
 s_wait_alu 0xfffe
 s_buffer_load_b32 s40, s[20:23], s24 offset:12 scope:SCOPE_SE
@@ -63924,7 +63924,7 @@ checkpoint 825
 clear_results
 s_cmp_eq_u32 s16, 0
 s_cbranch_scc0 .Lsbuffer_b512_done
-gh_sbuffer_descriptor 0, 160
+gh_buffer_descriptor 0, 160
 s_buffer_load_b512 s[32:47], s[20:23], null offset:72 scope:SCOPE_SE
 s_wait_kmcnt 0
 gh_sbuffer_result 32, 16, 16
@@ -63934,16 +63934,16 @@ checkpoint 826
 clear_results
 s_cmp_eq_u32 s16, 0
 s_cbranch_scc0 .Lsbuffer_bounds_done
-gh_sbuffer_descriptor 512, 32
+gh_buffer_descriptor 512, 32
 s_buffer_load_b128 s[32:35], s[20:23], null offset:24 scope:SCOPE_SE
 s_wait_kmcnt 0
-gh_sbuffer_descriptor 512, 8, 4
+gh_buffer_descriptor 512, 8, 4
 s_buffer_load_b128 s[36:39], s[20:23], null offset:24 scope:SCOPE_SE
 s_wait_kmcnt 0
-gh_sbuffer_descriptor 512, 8, 4, 0x30000000
+gh_buffer_descriptor 512, 8, 4, 0x30000000
 s_buffer_load_b128 s[40:43], s[20:23], null offset:24 scope:SCOPE_SE
 s_wait_kmcnt 0
-gh_sbuffer_descriptor 771, 29
+gh_buffer_descriptor 771, 29
 s_buffer_load_u8 s44, s[20:23], null offset:5 scope:SCOPE_SE
 s_buffer_load_u16 s45, s[20:23], null offset:3 scope:SCOPE_SE
 s_buffer_load_b32 s46, s[20:23], null offset:7 scope:SCOPE_SE
@@ -64313,6 +64313,94 @@ gh_global_flat_readback 16, 16
 checkpoint 840
 gh_global_flat_readback 32, 8
 checkpoint 841
+
+.macro gh_buffer_mode_trial encoding, multiplier, swizzle=0
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lbuffer_mode_done\@
+v_lshlrev_b32 v38, 2, v3
+.set .Lword\@, 0
+.rept 32
+v_add_nc_u32 v40, .Lword\@, v3
+v_xor_b32 v40, 0x31000000+(\swizzle<<24), v40
+global_store_b32 v38, v40, s[14:15] offset:4*.Lword\@
+.set .Lword\@, .Lword\@+32
+.endr
+s_wait_storecnt 0
+
+.if \swizzle
+gh_buffer_descriptor 0, 1, 16, (1<<26)|(1<<28)
+s_mov_b32 s24, 12
+v_and_b32 v40, 1, v3
+v_lshl_or_b32 v40, v40, 5, v3
+v_and_b32 v41, 3, v3
+v_lshlrev_b32 v41, 3, v41
+buffer_load_b32 v16, v[40:41], s[20:23], s24 idxen offen offset:4
+.else
+gh_buffer_descriptor 0, 4096, 4, (\encoding<<26)
+buffer_load_b32 v16, v3, s[20:23], null idxen offset:4
+.endif
+s_wait_loadcnt 0
+
+; Reuse the input storage only after the independent load has completed.
+v_lshlrev_b32 v39, 4, v3
+.irp reg,64,65,66,67
+v_mov_b32 v\reg, 0xd7d7d7d7
+.endr
+.set .Lbyte\@, 0
+.rept 8
+global_store_b128 v39, v[64:67], s[14:15] offset:.Lbyte\@
+.set .Lbyte\@, .Lbyte\@+512
+.endr
+s_wait_storecnt 0
+
+v_mul_lo_u32 v8, 0x00010101, v3
+.if \swizzle
+v_xor_b32 v8, 0x41000000^(21*0x0103070b), v8
+buffer_store_b32 v8, v[40:41], s[20:23], s24 idxen offen offset:4
+; Compute the byte offset independently of the descriptor.
+v_and_b32 v42, 1, v3
+v_lshlrev_b32 v42, 11, v42
+v_and_b32 v43, 2, v3
+v_lshl_or_b32 v42, v43, 8, v42
+v_add_nc_u32 v42, 512, v42
+v_lshl_or_b32 v42, v3, 4, v42
+v_and_b32 v43, 1, v3
+v_lshl_or_b32 v42, v43, 3, v42
+.else
+v_xor_b32 v8, 0x41000000^(\encoding*0x0103070b), v8
+buffer_store_b32 v8, v3, s[20:23], null idxen offset:8
+v_mad_u32_u24 v42, v3, 4*\multiplier, 8
+.endif
+s_wait_storecnt 0
+global_load_b32 v17, v42, s[14:15]
+s_wait_loadcnt 0
+
+; Fold every output word, including untouched bytes, in address order.
+v_mov_b32 v18, 0x811c9dc5
+v_mov_b32 v43, 0x01000193
+.set .Lbyte\@, 0
+.rept 32
+global_load_b32 v44, v38, s[14:15] offset:.Lbyte\@
+s_wait_loadcnt 0
+v_xor_b32 v18, v18, v44
+v_mul_lo_u32 v18, v43, v18
+.set .Lbyte\@, .Lbyte\@+128
+.endr
+.Lbuffer_mode_done\@:
+.endm
+
+gh_memory_region
+gh_buffer_mode_trial 0, 1
+checkpoint 842
+gh_buffer_mode_trial 1, 4
+checkpoint 843
+gh_buffer_mode_trial 2, 8
+checkpoint 844
+gh_buffer_mode_trial 3, 32
+checkpoint 845
+gh_buffer_mode_trial 1, 4, 1
+checkpoint 846
 
 .Lfinish:
 s_wait_storecnt 0

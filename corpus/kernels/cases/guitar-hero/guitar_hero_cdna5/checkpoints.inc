@@ -841,3 +841,8 @@
 "cts_global_flat_store_bytes_0",
 "cts_global_flat_store_bytes_64",
 "cts_global_flat_store_bytes_128",
+"cts_buffer_stride_1",
+"cts_buffer_stride_4",
+"cts_buffer_stride_8",
+"cts_buffer_stride_32",
+"cts_buffer_swizzle",
