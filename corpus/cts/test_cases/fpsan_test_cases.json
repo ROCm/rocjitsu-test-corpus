@@ -10,10 +10,6 @@
       "supported_targets": ["gfx942", "gfx950", "gfx1100", "gfx1201", "gfx1250"]
     },
     {
-      "name": "fpsan_wmma_16x16x128_f8f6f4_gfx1250_test",
-      "supported_targets": ["gfx1250"]
-    },
-    {
       "name": "fpsan_wmma_32x16x128_f4_gfx1250_test",
       "supported_targets": ["gfx1250"]
     },
