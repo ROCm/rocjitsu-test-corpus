@@ -1663,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 453120
+s_mul_i32 s12, ttmp9, 453632
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -64980,6 +64980,10 @@ v_wmma_scale16_f32_32x16x128_f4 v[16:31], v[64:79], v[96:103], v[128:143], v[148
 v_nop
 .endr
 checkpoint 884
+
+.include "float_atomics.inc"
+gh_float_atomics 1250, 32, ttmp9
+checkpoint 885
 
 .Lfinish:
 s_wait_storecnt 0

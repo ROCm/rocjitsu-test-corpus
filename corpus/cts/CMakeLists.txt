@@ -159,10 +159,6 @@ endfunction()
 
 set(CTS_TEST_CASES_DIR "${CMAKE_CURRENT_LIST_DIR}/test_cases")
 
-# Tests shared across supported GPU families.
-fpsan_add_hip_test(fpsan_atomic_test
-    "${CTS_TEST_CASES_DIR}/general/fpsan/atomic_test.cpp")
-
 if(CTS_HAS_GFX1250)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 

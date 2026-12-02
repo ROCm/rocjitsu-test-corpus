@@ -2004,7 +2004,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; gfx12 delivers workgroup id X in ttmp9.
-s_mul_i32 s12, ttmp9, 349696
+s_mul_i32 s12, ttmp9, 350208
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -28903,6 +28903,10 @@ gh_xlane_quarters 1201, GUITAR_HERO_WAVE_SIZE, \cc
 checkpoint 681
 gh_xlane_permlane 1201, GUITAR_HERO_WAVE_SIZE
 checkpoint 682
+
+.include "float_atomics.inc"
+gh_float_atomics 1201, GUITAR_HERO_WAVE_SIZE, ttmp9
+checkpoint 683
 
 .Lfinish:
 s_wait_storecnt 0

@@ -884,3 +884,4 @@
 "cts_wmma_scale16_fp4_fp8_e8_e8",
 "cts_wmma_scale32_32x16_fp4_e4m3",
 "cts_wmma_scale16_32x16_fp4_e4m3",
+"cts_float_atomic_contention",

@@ -1268,3 +1268,4 @@
 "cts_mfma_scale_32x32_fp8_fp4",
 "cts_mfma_scale_32x32_fp8_fp6",
 "cts_mfma_scale_32x32_fp4_fp8",
+"cts_float_atomic_contention",

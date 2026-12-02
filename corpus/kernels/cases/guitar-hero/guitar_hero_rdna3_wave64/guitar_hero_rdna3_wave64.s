@@ -15,7 +15,7 @@ s_load_b128 s[4:7], s[0:1], 0
 s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_waitcnt lgkmcnt(0)
-s_mul_i32 s12, s2, 7680
+s_mul_i32 s12, s2, 8192
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_and_b32 v3, 63, v0
@@ -67,6 +67,10 @@ gh_xlane_quarters 1100, 64, vcc
 checkpoint 13
 gh_xlane_permlane 1100, 64
 checkpoint 14
+
+.include "float_atomics.inc"
+gh_float_atomics 1100, 64, s2
+checkpoint 15
 
 s_waitcnt_vscnt null, 0
 s_endpgm

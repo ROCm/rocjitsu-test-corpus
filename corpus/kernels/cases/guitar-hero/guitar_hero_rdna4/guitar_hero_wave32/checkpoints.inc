@@ -682,3 +682,4 @@
 "cts_xlane_swizzle_dpp",
 "cts_xlane_quarter_shuffle",
 "cts_xlane_permlane",
+"cts_float_atomic_contention",

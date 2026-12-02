@@ -1009,7 +1009,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 649728
+s_mul_i32 s12, s68, 650240
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -65878,6 +65878,10 @@ gh_cts_scaled_mfma 32, 0, 8, 2, 6
 checkpoint 1267
 gh_cts_scaled_mfma 32, 4, 4, 0, 8
 checkpoint 1268
+
+.include "float_atomics.inc"
+gh_float_atomics 950, 64, s68
+checkpoint 1269
 
 .Lfinish:
 s_waitcnt 0

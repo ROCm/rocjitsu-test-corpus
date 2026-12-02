@@ -58,3 +58,4 @@
 "cts_fp8_unpack",
 "cts_fp8_pack",
 "cts_fp8_stochastic",
+"cts_float_atomic_contention",
