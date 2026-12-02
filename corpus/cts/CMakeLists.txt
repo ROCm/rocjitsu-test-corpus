@@ -265,45 +265,6 @@ if(CTS_HAS_CDNA4)
 endif()
 
 if(CTS_HAS_RDNA4)
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_test.cpp")
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_h_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_h_test.cpp")
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_h_bf16_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_h_bf16_test.cpp")
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_h_f16out_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_h_f16out_test.cpp")
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_fp8_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_fp8_test.cpp")
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_fp8_mixed_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_fp8_mixed_test.cpp")
-
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_w64_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_w64_test.cpp")
-    target_compile_definitions(fpsan_swmmac_gfx12_w64_test
-        PRIVATE FPSAN_TEST_FORCE_WAVE_SIZE=64)
-    fpsan_enable_wave64(fpsan_swmmac_gfx12_w64_test)
-
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_w64_16_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_w64_16_test.cpp")
-    fpsan_enable_wave64(fpsan_swmmac_gfx12_w64_16_test)
-
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_w64_fp8_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_w64_fp8_test.cpp")
-    fpsan_enable_wave64(fpsan_swmmac_gfx12_w64_fp8_test)
-
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_w64_fp8_bf8_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_w64_fp8_bf8_test.cpp")
-    fpsan_enable_wave64(fpsan_swmmac_gfx12_w64_fp8_bf8_test)
-
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_w64_fp8_mixed_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_w64_fp8_mixed_test.cpp")
-    fpsan_enable_wave64(fpsan_swmmac_gfx12_w64_fp8_mixed_test)
-
-    fpsan_add_hip_test(fpsan_swmmac_gfx12_w64_fp8_bf8bf8_test
-        "${CTS_TEST_CASES_DIR}/rdna4/fpsan/swmmac_gfx12_w64_fp8_bf8bf8_test.cpp")
-    fpsan_enable_wave64(fpsan_swmmac_gfx12_w64_fp8_bf8bf8_test)
-
     fpsan_add_hip_test(fpsan_xlane_gfx12_w64_test
         "${CTS_TEST_CASES_DIR}/general/fpsan/xlane_test.cpp")
     target_compile_definitions(fpsan_xlane_gfx12_w64_test

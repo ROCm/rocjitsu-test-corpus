@@ -1934,7 +1934,10 @@ v_or_b32 \dst, v8, v9
 .set .Lpair\@, 0
 .rept \factor_words
 gh_wmma_float_pair \salt, 2*.Lpair\@, \step, \bias
+.if \f16 >= 0
 v_cvt_pkrtz_f16_f32 v[\f16+.Lpair\@], v8, v9
+.endif
+.if \fp8 >= 0
 .if .Lpair\@ % 2 == 0
 v_cvt_pk_fp8_f32 v[\fp8+.Lpair\@/2].l, v8, v9
 v_cvt_pk_bf8_f32 v[\bf8+.Lpair\@/2].l, v8, v9
@@ -1942,7 +1945,10 @@ v_cvt_pk_bf8_f32 v[\bf8+.Lpair\@/2].l, v8, v9
 v_cvt_pk_fp8_f32 v[\fp8+.Lpair\@/2].h, v8, v9 op_sel:[0,0,1]
 v_cvt_pk_bf8_f32 v[\bf8+.Lpair\@/2].h, v8, v9 op_sel:[0,0,1]
 .endif
+.endif
+.if \bf16 >= 0
 gh_wmma_pack_bf16 v[\bf16+.Lpair\@]
+.endif
 .set .Lpair\@, .Lpair\@+1
 .endr
 .endm
@@ -1969,6 +1975,11 @@ gh_wmma_float_accumulators 128/GUITAR_HERO_WAVE_SIZE, \acc_bits, \acc_bf16
 \op v[16:15+(256/GUITAR_HERO_WAVE_SIZE)*\acc_bits/32], v[\a:\a+\input_words-1], v[\b:\b+\input_words-1], v[16:15+(256/GUITAR_HERO_WAVE_SIZE)*\acc_bits/32]
 .endm
 
+.macro gh_swmmac_float op, a, b, input_words, acc_bits, acc_bf16=0
+gh_wmma_float_accumulators 128/GUITAR_HERO_WAVE_SIZE, \acc_bits, \acc_bf16
+\op v[16:15+(256/GUITAR_HERO_WAVE_SIZE)*\acc_bits/32], v[\a:\a+\input_words-1], v[\b:\b+2*\input_words-1], v56 index_key:0
+.endm
+
 .macro guitar_hero_kernel name, cc, wave_size, sgpr_count
 ; gfx1201, both wave sizes, exactly 64 work-items per independent workgroup.
 ; v0=local id, v1:2=integer inputs, v3=lane, v4:6=finite FP inputs.
@@ -1992,7 +2003,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; gfx12 delivers workgroup id X in ttmp9.
-s_mul_i32 s12, ttmp9, 343552
+s_mul_i32 s12, ttmp9, 347648
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -28847,6 +28858,41 @@ checkpoint 669
 
 gh_wmma_float v_wmma_f32_16x16x16_bf8_bf8, 52, 54, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
 checkpoint 670
+
+; Expand B to 32 K elements and use all six legal selector pairs.
+v_mov_b32 v56, 0xe4d9c894
+v_and_b32 v57, 7, v3
+v_lshlrev_b32 v57, 2, v57
+v_alignbit_b32 v56, v56, v56, v57
+gh_wmma_float_factors v11, 5, 3, 32, 36, -1, -1, 128/GUITAR_HERO_WAVE_SIZE
+gh_wmma_float_factors v13, 7, 4, 40, 48, -1, -1, 256/GUITAR_HERO_WAVE_SIZE
+
+gh_swmmac_float v_swmmac_f32_16x16x32_f16, 32, 40, 128/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 671
+
+gh_swmmac_float v_swmmac_f32_16x16x32_bf16, 36, 48, 128/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 672
+
+gh_swmmac_float v_swmmac_f16_16x16x32_f16, 32, 40, 128/GUITAR_HERO_WAVE_SIZE, 16, 0
+checkpoint 673
+
+gh_swmmac_float v_swmmac_bf16_16x16x32_bf16, 36, 48, 128/GUITAR_HERO_WAVE_SIZE, 16, 1
+checkpoint 674
+
+gh_wmma_float_factors v11, 5, 3, -1, -1, 32, 34, 128/GUITAR_HERO_WAVE_SIZE
+gh_wmma_float_factors v13, 7, 4, -1, -1, 40, 44, 256/GUITAR_HERO_WAVE_SIZE
+
+gh_swmmac_float v_swmmac_f32_16x16x32_fp8_fp8, 32, 40, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 675
+
+gh_swmmac_float v_swmmac_f32_16x16x32_fp8_bf8, 32, 44, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 676
+
+gh_swmmac_float v_swmmac_f32_16x16x32_bf8_fp8, 34, 40, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 677
+
+gh_swmmac_float v_swmmac_f32_16x16x32_bf8_bf8, 34, 44, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 678
 
 .Lfinish:
 s_wait_storecnt 0
