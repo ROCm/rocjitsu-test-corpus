@@ -9,7 +9,6 @@ for rocjitsu regression coverage. The main pytest entrypoint is `tests/test_corp
 corpus/
   iree/       IREE run-module cases and target configs.
   kernels/    HIP kernel reproducers, CMake runners, and vendored sources.
-  cts/        HIP semantic tests organized by target family.
   dbt/        Offline DBT translation profiles.
   semantics/  Standalone target-specific HIP semantic programs.
   llama/      llama.cpp test-backend-ops cases and vendored GGML sources.
@@ -55,13 +54,6 @@ selections. Accepted inputs do not by themselves establish case qualification.
 - `corpus/kernels/`: standalone GPU kernels, including [Guitar Hero](corpus/kernels/cases/guitar-hero/README.md)
   assembly tests for integer, floating-point, and memory instructions. Other
   backends include `hip-stream-k`, `hip-matmul`, `hipkittens`, and `rocblas`.
-- `corpus/cts/`: HIP semantic tests organized by target family, including
-  FPSan-derived floating-point cases and standalone integer ISA cases. The
-  gfx1250 integer suite covers the portable RDNA4 integer families, both
-  gfx1250 integer matrix forms, and selected gfx1250-specific instructions. Its
-  build-time coverage gate extracts the gfx1250 image from each linked test
-  executable and verifies that every expected opcode is present in the code
-  that the runtime test executes.
 - `corpus/vulkan/`: pinned Vulkan CTS compute, texel-buffer, and storage-image
   cases for RDNA1, RDNA2, RDNA3, RDNA3.5, and RDNA4 through Mesa RADV. See the
   [build and local smoke-test guide](corpus/vulkan/README.md).
@@ -83,9 +75,9 @@ selections. Accepted inputs do not by themselves establish case qualification.
   with their device assembly pinned per gfx target and an inventory in
   `cases.toml`. See the [regeneration and check workflow](corpus/race/README.md).
 
-`tests/test_corpus.py` discovers and runs the `iree`, `kernels`, `cts`, `dbt`,
+`tests/test_corpus.py` discovers and runs the `iree`, `kernels`, `dbt`,
 `semantics`, `llama`, `vulkan`, `race`, `aql`, and `pm4` suites. By default it
-uses target `gfx1201` and selects the first three; the other suites are opt-in.
+uses target `gfx1201` and selects `iree` and `kernels`. The other suites are opt-in.
 
 ### rocjitsu race-detector integration
 
@@ -264,58 +256,22 @@ default and `ROCJITSU_DBT_CORPUS_REF`. Changes here reach that CI only after
 both pins move to a merged corpus revision that contains them; update the two
 pins together and validate the corpus/emulator pair in CI.
 
-### gfx1250 memory CTS
+### gfx1250 memory coverage
 
-The gfx1250-only memory CTS contains selected deterministic representatives for
-scalar, S_BUFFER, global/FLAT, buffer, scratch, LDS, atomic, block,
-asynchronous, transpose, and tensor-memory behavior. Its buffer coverage
-executes stride-scale, swizzle-enable, and OOB-select descriptor modes with
-host-side address and bounds oracles. Run an individual case through the normal
-CTS entrypoint and an appropriate gfx1250 runtime or simulator wrapper:
+The gfx1250 [Guitar Hero case](corpus/kernels/cases/guitar-hero/README.md)
+smoke-tests scalar, buffer, global/FLAT, scratch, LDS, atomic, block,
+asynchronous, transpose, and tensor memory instructions. Each workgroup's
+checkpoint digests are compared with group zero. The
+[HIP cluster integration case](corpus/kernels/cases/cluster-memory/) checks the
+clustered-launch outputs against expected values.
 
-```bash
-rocjitsu --config /path/to/gfx1250.json -- \
-  pytest tests/test_corpus.py \
-  --target gfx1250 \
-  --suite cts \
-  --case memory_isa_gfx1250_tensor_test \
-  --timeout 30
-```
-
-The default CMake build for `corpus/cts` runs
-`memory_isa_gfx1250_source_coverage_test`. That gate extracts the linked
-gfx1250 offload image with the selected SDK `llvm-objdump` and verifies the
-manifest's required opcodes and material modifiers. It establishes instruction
-presence, not functional correctness; the runtime GTests provide the semantic
-oracles. After configuring a CTS build directly, build the linked-image gates
-and run the complete memory collection with:
-
-```bash
-cmake --build <cts-build-directory>
-rocjitsu --config /path/to/gfx1250.json -- \
-  ctest --test-dir <cts-build-directory> \
-    --output-on-failure \
-    -R '^memory_isa_gfx1250_'
-```
-
-Coverage is representative rather than exhaustive. The current suite excludes
-the exhaustive cross-product of S_BUFFER and VBUFFER widths, address modifiers,
-and descriptor modes; the exhaustive FLAT width, atomic, and modifier matrix
-across address spaces; the full atomic type/address-space matrix; cluster-mask
-cross-products for clusters larger than two workgroups; physical multicast request
-coalescing and timeout fidelity; cache, transaction-count, and prefetch behavior;
-MWAIT; fault delivery; and timing fidelity.
-Representative FLAT B32 routing across global, LDS, and scratch
-addresses is covered. Cluster coverage pins clustered dispatch, workgroup ranks,
-B32 load and async-to-LDS execution, and emitted M0, wait, and barrier lowering. All four
-`M0[1:0]` workgroup-mask values are emitted and executed; M0=0, 1, and 2 have
-destination-selection oracles, while M0=3 checks visible results for both requesting
-workgroups. The suite does not prove that matching requests were physically coalesced. The
-manifest records the same boundary for machine-readable audits.
-The scratch misalignment case targets
-`SH_MEM_CONFIG.alignment_mode=UNALIGNED`: its base-plus-immediate address is byte
-offset 157, and its byte-exact oracle is not the expected result for modes that
-automatically align DWORD accesses.
+Rocjitsu's companion unit tests keep independent checks for native behavior
+such as scalar-load extension, buffer bounds, unaligned scratch, LDS atomics,
+and transpose placement. The arithmetic tests compare selected integer dot
+and matrix results, including both gfx950 scaled MFMA shapes, with host
+references. Guitar Hero's remaining format sweeps and lane probes without a
+corresponding oracle provide execution coverage. Matching group digests can
+miss an error that produces the same result in every group.
 
 ## Prerequisites
 
@@ -361,7 +317,7 @@ Run selected suites:
 rocjitsu --config /path/to/gfx1201.json -- \
   pytest tests/test_corpus.py \
   --target gfx1201 \
-  --suite kernels,cts \
+  --suite iree,kernels \
   --timeout 15
 ```
 
@@ -371,8 +327,8 @@ Run selected cases:
 rocjitsu --config /path/to/gfx1201.json -- \
   pytest tests/test_corpus.py \
   --target gfx1201 \
-  --suite cts \
-  --case fpsan_wmma \
+  --suite kernels \
+  --case guitar_hero \
   --timeout 15
 ```
 
@@ -397,7 +353,7 @@ Useful selectors:
 
 - `--target <gfx target>`: target to run, for example `gfx942`, `gfx950`,
   `gfx1201`, or `gfx1250`.
-- `--suite <iree|kernels|cts|dbt|semantics|llama|vulkan|race|aql|pm4>`: include a suite. Repeat or
+- `--suite <iree|kernels|dbt|semantics|llama|vulkan|race|aql|pm4>`: include a suite. Repeat or
   pass comma-separated values.
 - `--exclude-suite <suite>`: exclude a suite.
 - `--backend <backend>`: include a kernel backend such as `hipkittens`.

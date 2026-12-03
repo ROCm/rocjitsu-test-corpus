@@ -636,15 +636,15 @@ def test_failed_matcher_does_not_stamp_build(tmp_path: Path, monkeypatch) -> Non
     "suites,wrapper,extra,error",
     [
         (
-            "race,cts",
+            "race,kernels",
             "rocjitsu --config {config} --",
             [],
             "Run the race suite separately",
         ),
         ("race", "rocjitsu --config fixed.json --", [], "exactly one standalone"),
         ("race", None, [], "requires --run-wrapper"),
-        ("race,cts", None, ["--skip-all-runs"], None),
-        ("race,cts", None, ["--collect-only"], None),
+        ("race,kernels", None, ["--skip-all-runs"], None),
+        ("race,kernels", None, ["--collect-only"], None),
     ],
 )
 def test_entrypoint_validates_execution_before_build(

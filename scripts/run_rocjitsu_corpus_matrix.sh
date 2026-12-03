@@ -51,7 +51,7 @@ for target in "${targets[@]}"; do
     --config "$ROCJITSU_CONFIG_DIR/$rocjitsu_config" \
     -- pytest tests/test_corpus.py -vv \
     --target "$name" \
-    --suite iree,cts,kernels \
+    --suite iree,kernels \
     --timeout 15; then
     status=1
   fi
