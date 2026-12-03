@@ -900,22 +900,6 @@ gh_corner_scratch_case \arch, \wave_size, -1, 48, 0, 1, 128
 .endif
 .endm
 
-.macro clear_results
-.irp r,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
-v_mov_b32 v\r, 0
-.endr
-.endm
-; Fold under the current EXEC so every active iteration affects the rolling hashes.
-.macro fold_results
-.irp r,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
-v_xor_b32 v60, v60, v\r
-v_mul_lo_u32 v60, 0x01000193, v60
-v_alignbit_b32 v61, v61, v61, 27
-v_add_nc_u32 v61, v61, v\r
-v_xor_b32 v61, 0x9e3779b9, v61
-.endr
-.endm
-
 ; A deterministic avalanche hash selects different masks for each seed,
 ; region and iteration. The two wave64 halves use independent mixing.
 ; s72=iteration, s73=limit, s74:75=mask, s76:77=scratch, s78:79=previous.
@@ -1003,27 +987,8 @@ s_cbranch_scc1 .Lmasked_loop\id
 s_mov_b32 exec_lo, -1
 .endm
 
-.macro checkpoint id
-; The same binary supports smoke checks, timing and checkpoint dumps.
-s_cmp_eq_u32 s9, \id+1
-s_cbranch_scc0 .Lno_trace\@
-v_lshlrev_b32 v62, 6, v0
-global_store_b128 v62, v[16:19], s[6:7] offset:0
-global_store_b128 v62, v[20:23], s[6:7] offset:16
-global_store_b128 v62, v[24:27], s[6:7] offset:32
-global_store_b128 v62, v[28:31], s[6:7] offset:48
-.Lno_trace\@:
-; Ordered rolling hashes observe result bits, including inactive lanes.
-fold_results
-v_lshlrev_b32 v62, 3, v0
-v_add_nc_u32 v62, 512*\id, v62
-global_store_b64 v62, v[60:61], s[4:5]
-s_cmp_eq_u32 s11, \id+1
-s_cbranch_scc0 .Lcontinue\@
-s_waitcnt_vscnt null, 0
-s_endpgm
-.Lcontinue\@:
-.endm
+.include "rdna3_checkpoint.inc"
+.include "rdna3_wmma.inc"
 guitar_hero_rdna3:
 s_mov_b32 s48, s2
 s_load_b128 s[4:7], s[0:1], 0
@@ -1032,7 +997,7 @@ s_load_b32 s11, s[0:1], 24
 s_waitcnt lgkmcnt(0)
 ; With two user SGPRs, gfx11 delivers workgroup id X in s2.
 ; Preserve it before the instruction sweep reuses the input registers.
-s_mul_i32 s12, s48, 328704
+s_mul_i32 s12, s48, 340992
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mul_lo_u32 v1, 0x2c9277b5, v0
@@ -24366,6 +24331,97 @@ s_nop 4
 v_mov_b32 v22, s26
 s_mov_b32 exec_lo, -1
 checkpoint 641
+
+.include "scalar_math.inc"
+
+; Checkpoint 642: cts_math_f32
+clear_results
+gh_math_f32 vcc_lo, 1100
+checkpoint 642
+
+; Checkpoint 643: cts_math_f64
+clear_results
+gh_math_f64 vcc_lo, 1100
+checkpoint 643
+
+; Checkpoint 644: cts_math_f16
+clear_results
+gh_math_f16 vcc_lo, 1100, .l
+checkpoint 644
+
+; Checkpoint 645: cts_dot2
+clear_results
+gh_dot2 vcc_lo, 1100
+checkpoint 645
+
+; Checkpoint 646: cts_ldexp_f32_f16
+clear_results
+gh_ldexp_f32_f16 vcc_lo, .l
+checkpoint 646
+
+; Checkpoint 647: cts_ldexp_f64
+clear_results
+gh_ldexp_f64 vcc_lo
+checkpoint 647
+
+clear_results
+gh_classify vcc_lo, 1100, 32, .l
+checkpoint 648
+
+clear_results
+gh_float_reduce vcc_lo, 1100, 32
+checkpoint 649
+
+.include "packed_fp16.inc"
+gh_pkrtz_pair vcc_lo
+checkpoint 650
+
+gh_rdna3_wmma_factors 0
+gh_rdna3_wmma_f32 v_wmma_f32_16x16x16_f16, 32
+checkpoint 651
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 32, 0, 0, 0
+checkpoint 652
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 32, 0, 0, 1
+checkpoint 653
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 32, 0, 1, 0
+checkpoint 654
+
+gh_rdna3_wmma_packed v_wmma_f16_16x16x16_f16, 32, 0, 1, 1
+checkpoint 655
+
+gh_rdna3_wmma_factors 1
+gh_rdna3_wmma_f32 v_wmma_f32_16x16x16_bf16, 32
+checkpoint 656
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 32, 1, 0, 0
+checkpoint 657
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 32, 1, 0, 1
+checkpoint 658
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 32, 1, 1, 0
+checkpoint 659
+
+gh_rdna3_wmma_packed v_wmma_bf16_16x16x16_bf16, 32, 1, 1, 1
+checkpoint 660
+
+.include "cross_lane.inc"
+gh_xlane_read_lanes 1100, 32, vcc_lo
+checkpoint 661
+gh_xlane_swizzle 1100
+checkpoint 662
+gh_xlane_quarters 1100, 32, vcc_lo
+checkpoint 663
+gh_xlane_permlane 1100, 32
+checkpoint 664
+
+.include "float_atomics.inc"
+gh_float_atomics 1100, 32, s48
+checkpoint 665
+
 
 .Lfinish:
 s_waitcnt_vscnt null, 0

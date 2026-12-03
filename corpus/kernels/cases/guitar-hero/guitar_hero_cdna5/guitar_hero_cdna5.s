@@ -1047,6 +1047,54 @@ gh_corner_exec \arch, \wave_size, -1
 fold_results
 .endm
 
+.macro gh_cts_scalar_input offset, a, b, c, d
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_mov_b32 v11, \d
+global_store_b128 v54, v[8:11], s[22:23] offset:\offset scope:SCOPE_SE
+.endm
+
+.macro gh_cts_scalar_load op, destination, offset, words
+clear_results
+\op \destination, s[22:23], \offset scope:SCOPE_SE
+s_wait_kmcnt 0
+.irp word,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+.if \word < \words
+v_mov_b32 v[16+\word], s[32+\word]
+.endif
+.endr
+fold_results
+.endm
+
+; OOB_SELECT case from the gfx1250 descriptor-mode CTS. Each wave owns
+; 64 bytes: index 1 / stride 16 / offset 12 crosses its record at byte 32.
+.macro gh_cts_buffer_oob_select record_bounds
+gh_corner_memory_initialize cdna5, 32
+gh_corner_buffer_descriptor cdna5, 64, 16
+s_or_b32 s19, s19, (\record_bounds << 29)
+s_wait_alu 0xfffe
+v_mov_b32 v54, 1
+v_mov_b32 v55, 0
+buffer_load_b128 v[16:19], v[54:55], s[16:19], null idxen offen offset:12
+gh_corner_memory_wait cdna5
+gh_corner_exec cdna5, 32, -1
+fold_results
+gh_corner_exec cdna5, 32, 1
+; Observe the bounded store through an unbounded read so suppression is visible.
+v_mov_b32 v24, 0x11223344
+v_mov_b32 v25, 0x55667788
+v_mov_b32 v26, 0x99aabbcc
+v_mov_b32 v27, 0xddeeff00
+buffer_store_b128 v[24:27], v[54:55], s[16:19], null idxen offen offset:12
+gh_corner_memory_wait cdna5
+v_mov_b32 v56, 28
+gh_corner_global_load128 cdna5, v[28:31], v56
+gh_corner_memory_wait cdna5
+gh_corner_exec cdna5, 32, -1
+fold_results
+.endm
+
 .macro gh_corner_buffer_bounds arch, wave_size
 gh_corner_validate \arch
 gh_corner_memory_base \arch, \wave_size
@@ -1067,6 +1115,8 @@ gh_corner_buffer_case \arch, \wave_size, \width, \remaining, 3
 .endif
 .endr
 .endr
+gh_cts_buffer_oob_select 0
+gh_cts_buffer_oob_select 1
 .endm
 
 .macro gh_corner_gfx12_atomic_case arch, wave_size, form, width, th, scope=2
@@ -1380,6 +1430,169 @@ s_cbranch_scc1 .Lmasked_region\id
 set_exec -1
 .endm
 
+; Fixed operand cases from the integer CTS.
+.include "integer_reduction.inc"
+
+; Load the positive quarter-step inputs collected by the BF16 CTS.
+.macro gh_cts_bf16_input lane, bits
+v_cmp_eq_u32 vcc_lo, \lane, v3
+v_cndmask_b32_e64 v8, v8, \bits, vcc_lo
+.endm
+
+.macro gh_cts_udot op, a, b, acc
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \acc
+\op v16, v8, v9, v10
+\op v17, v8, v9, v10 clamp
+fold_results
+.endm
+
+.macro gh_cts_sudot op, a, b, acc
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \acc
+\op v16, v8, v9, v10 neg_lo:[0,0,0]
+\op v17, v8, v9, v10 neg_lo:[1,0,0]
+\op v18, v8, v9, v10 neg_lo:[0,1,0]
+\op v19, v8, v9, v10 neg_lo:[1,1,0]
+\op v20, v8, v9, v10 neg_lo:[0,0,0] clamp
+\op v21, v8, v9, v10 neg_lo:[1,0,0] clamp
+\op v22, v8, v9, v10 neg_lo:[0,1,0] clamp
+\op v23, v8, v9, v10 neg_lo:[1,1,0] clamp
+fold_results
+.endm
+
+.macro gh_cts_pack_i16 op, lo, hi
+clear_results
+v_mov_b32 v8, \lo
+v_mov_b32 v9, \hi
+\op v16, v8, v9
+fold_results
+.endm
+
+.macro gh_cts_pack_f32 lo, hi, byte, selector, src
+clear_results
+v_mov_b32 v8, \lo
+v_mov_b32 v9, \hi
+v_mov_b32 v10, \byte
+v_mov_b32 v11, \selector
+v_mov_b32 v12, \src
+v_cvt_pk_norm_i16_f32 v16, v8, v9
+v_cvt_pk_norm_u16_f32 v17, v8, v9
+v_cvt_pk_u8_f32 v18, v10, v11, v12
+fold_results
+.endm
+
+.macro gh_cts_sat_pack i16, i8, u8
+clear_results
+v_mov_b32 v8, \i16
+v_mov_b32 v9, \i8
+v_mov_b32 v10, \u8
+v_sat_pk_u8_i16 v16.l, v8
+v_sat_pk4_i4_i8 v17.l, v9
+v_sat_pk4_u4_u8 v18.l, v10
+fold_results
+.endm
+
+; Packed permutations concatenate SRC0 above SRC1.
+.macro gh_cts_packed_permute b4lo,b4hi,b6lo,b6mid,b6hi,b8lo,b8mid0,b8mid1,b8hi,sello,selhi
+clear_results
+v_mov_b32 v14, \sello
+v_mov_b32 v15, \selhi
+v_mov_b32 v8, \b4lo
+v_mov_b32 v9, \b4hi
+v_perm_pk16_b4_u4 v[16:17], v9, v8, v[14:15]
+v_nop
+v_mov_b32 v8, \b6lo
+v_mov_b32 v9, \b6mid
+v_mov_b32 v10, \b6hi
+v_perm_pk16_b6_u4 v[18:20], v10, v[8:9], v[14:15]
+v_nop
+v_mov_b32 v8, \b8lo
+v_mov_b32 v9, \b8mid0
+v_mov_b32 v10, \b8mid1
+v_mov_b32 v11, \b8hi
+v_perm_pk16_b8_u4 v[24:27], v[10:11], v[8:9], v[14:15]
+v_nop
+fold_results
+.endm
+
+.macro gh_cts_bfe a, b, c
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_bfe_u32 v16, v8, v9, v10
+v_bfe_i32 v17, v8, v9, v10
+fold_results
+.endm
+
+.macro gh_cts_lerp a, b, c
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_lerp_u8 v16, v8, v9, v10
+v_xor_b32 v17, v16, v1
+fold_results
+.endm
+
+; Fold both words of each packed result and all four MQSAD accumulators.
+.macro gh_cts_packed_sad a,b,acc,qalo,qahi,qb,qclo,qchi,mc0,mc1,mc2,mc3
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \acc
+v_sad_u8 v16, v8, v9, v10
+v_sad_hi_u8 v17, v8, v9, v10
+v_sad_u16 v18, v8, v9, v10
+v_msad_u8 v19, v8, v9, v10
+v_mov_b32 v8, \qalo
+v_mov_b32 v9, \qahi
+v_mov_b32 v10, \qb
+v_mov_b32 v12, \qclo
+v_mov_b32 v13, \qchi
+v_qsad_pk_u16_u8 v[20:21], v[8:9], v10, v[12:13]
+v_mqsad_pk_u16_u8 v[22:23], v[8:9], v10, v[12:13]
+v_mov_b32 v12, \mc0
+v_mov_b32 v13, \mc1
+v_mov_b32 v14, \mc2
+v_mov_b32 v15, \mc3
+v_mqsad_u32_u8 v[24:27], v[8:9], v10, v[12:15]
+fold_results
+.endm
+
+.macro gh_cts_packed_add_minmax a, b, c
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_pk_add_max_i16 v16, v8, v9, v10
+v_pk_add_max_u16 v17, v8, v9, v10
+v_pk_add_min_i16 v18, v8, v9, v10
+v_pk_add_min_u16 v19, v8, v9, v10
+fold_results
+.endm
+
+.macro gh_cts_copy_mask lo, hi
+s_wait_alu 0xf1ff
+v_mov_b32 \lo, vcc_lo
+.endm
+
+.macro gh_cts_bit_permute a, b, c
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_alignbit_b32 v16, v8, v9, v10
+v_alignbyte_b32 v17, v8, v9, v10
+v_perm_b32 v18, v8, v9, v10
+fold_results
+.endm
+
 .macro checkpoint id
 ; The same binary supports smoke checks, timing and checkpoint dumps.
 s_cmp_eq_u32 s9, \id+1
@@ -1450,7 +1663,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; Requires non-cluster dispatch: ttmp9 contains workgroup id X in that mode.
-s_mul_i32 s12, ttmp9, 392192
+s_mul_i32 s12, ttmp9, 454656
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -1487,6 +1700,128 @@ v_max3_u32 v29, v1, v2, v0
 v_med3_i32 v30, v1, v2, v0
 v_add3_u32 v31, v1, v2, v0
 masked_region_end 0
+gh_cts_bfe 0xf0e1d2c3, 0, 8
+gh_cts_bfe 0x8abc0ff0, 4, 12
+gh_cts_bfe 0x80010000, 16, 16
+gh_cts_bfe 0x87654321, 0, 31
+gh_cts_bfe 0x12345678, 8, 0
+gh_cts_bfe 0x80000000, 31, 1
+gh_cts_bfe 0x7fffffff, 27, 5
+gh_cts_bfe 0x0000f000, 12, 4
+gh_cts_bfe 0xf0e1d2c3, 32, 8
+gh_cts_bfe 0xf0e1d2c3, 33, 8
+gh_cts_bfe 0x80000001, 0, 32
+gh_cts_bfe 0x80000001, 0, 33
+gh_cts_bfe 0x80000002, 32, 33
+
+gh_cts_lerp 0x00112233, 0xffeeddcc, 0x01000100
+gh_cts_lerp 0x7f80fe01, 0x801001ff, 0x00010100
+gh_cts_lerp 0x10203040, 0x11213141, 0xffffffff
+gh_cts_lerp 0xffffffff, 0x00000000, 0x01010101
+gh_cts_lerp 0x01030507, 0x02040608, 0x00000000
+gh_cts_lerp 0x000102fe, 0xfffefd01, 0x01000001
+gh_cts_lerp 0x89abcdef, 0x76543210, 0x10101010
+gh_cts_lerp 0x80808080, 0x7f7f7f7f, 0x01000100
+
+gh_cts_bit_permute 0x01234567, 0x89abcdef, 0x00010203
+gh_cts_bit_permute 0x00112233, 0x44556677, 0x07060504
+gh_cts_bit_permute 0xff00aa55, 0x807f0102, 0x08090a0b
+gh_cts_bit_permute 0x10203040, 0x50607080, 0x0d0c0700
+gh_cts_bit_permute 0x7f80aa55, 0x807f0102, 0x0f0e0d0c
+gh_cts_bit_permute 0xdeadbeef, 0x12345678, 5
+gh_cts_bit_permute 0x00000000, 0xffffffff, 31
+gh_cts_bit_permute 0xf0e1d2c3, 0xb4a59687, 7
+gh_cts_bit_permute 0x13579bdf, 0x2468ace0, 0x04050607
+
+gh_cts_packed_sad 0x00010203, 0x03020100, 0x00000007, 0x03020100, 0x07060504, 0x03020100, 0x00020001, 0x00040003, 0x0000000b, 0x0000000d, 0x00000011, 0x00000013
+gh_cts_packed_sad 0xff00aa55, 0x0010aa00, 0xfffffff0, 0x44332211, 0x88776655, 0x00004422, 0xf00f0001, 0xfffefffd, 0xffffff00, 0xffffff10, 0xffffff20, 0xffffff30
+gh_cts_packed_sad 0x12345678, 0x87654321, 0x00001000, 0x01010101, 0x01010101, 0x01000100, 0x30004000, 0x10002000, 0x00000000, 0x00000001, 0x00000002, 0x00000003
+gh_cts_packed_sad 0x7fff8000, 0x80007fff, 0x80000000, 0xdd22cc33, 0xff00ee11, 0x11220033, 0x00020003, 0x00000001, 0x80000000, 0x7fffffff, 0x12345678, 0x9abcdef0
+gh_cts_packed_sad 0x0f0e0d0c, 0x01020304, 0x55aa55aa, 0x40506070, 0x00102030, 0x10203040, 0x0000ffff, 0xaaaa5555, 0x00000005, 0x00000008, 0x0000000d, 0x00000015
+gh_cts_packed_sad 0x0000ffff, 0xffff0000, 0x00000000, 0x76543210, 0xfedcba98, 0x08060402, 0x00020003, 0x7fff8001, 0xffff0001, 0x0000ffff, 0x13579bdf, 0x2468ace0
+gh_cts_packed_sad 0x11223344, 0x00003300, 0x00001234, 0x89abcdef, 0x01234567, 0x00ff0080, 0x00330044, 0x00110022, 0x00000101, 0x00000202, 0x00000303, 0x00000404
+gh_cts_packed_sad 0xffffffff, 0x01010101, 0x00000001, 0x4b5a6978, 0x0f1e2d3c, 0x00000000, 0x11112222, 0xffffeeee, 0x00000000, 0x00010000, 0x00020000, 0x00030000
+
+gh_cts_packed_add_minmax 0x00010002, 0x00030004, 0x00050001
+gh_cts_packed_add_minmax 0x7fff7fff, 0x00010002, 0x7ffe8000
+gh_cts_packed_add_minmax 0x80008000, 0xfffffffe, 0x80017fff
+gh_cts_packed_add_minmax 0xffffffff, 0x00010001, 0x1234abcd
+gh_cts_packed_add_minmax 0x7fff0000, 0x7fff0001, 0x4000ffff
+gh_cts_packed_add_minmax 0x0000ffff, 0xffff0001, 0x80007fff
+
+; Relative moves cover zero, split, and out-of-range offsets. Keep v0's
+; special source fallback visible, then restore the work-item index.
+clear_results
+v_mul_lo_u32 v8, 0x101, v3
+v_add_nc_u32 v8, 0x35, v8
+s_mov_b32 s74, m0
+v_mov_b32 v41, 0
+v_or_b32 v42, 0x11000000, v8
+s_mov_b32 m0, 1
+s_wait_alu 0xfffe
+v_movrelsd_b32 v40, v41
+v_mov_b32 v16, v41
+
+v_mov_b32 v42, 0
+v_or_b32 v44, 0x22000000, v8
+s_mov_b32 m0, 0x20001
+s_wait_alu 0xfffe
+v_movrelsd_2_b32 v40, v43
+v_mov_b32 v17, v42
+v_or_b32 v42, 0x33000000, v8
+v_or_b32 v44, 0x44000000, v8
+v_swaprel_b32 v40, v43
+v_mov_b32 v18, v42
+v_mov_b32 v19, v44
+
+v_mov_b32 v40, 0
+v_or_b32 v41, 0x55000000, v8
+s_mov_b32 m0, 0
+s_wait_alu 0xfffe
+v_movrelsd_b32 v40, v41
+v_mov_b32 v20, v40
+
+v_mov_b32 v15, v0
+v_or_b32 v0, 0x66000000, v8
+v_or_b32 v41, 0x77000000, v8
+v_or_b32 v42, 0x88000000, v8
+s_mov_b32 m0, 0x3ff
+s_wait_alu 0xfffe
+v_movrelsd_2_b32 v42, v41
+v_mov_b32 v21, v42
+v_mov_b32 v0, v15
+
+v_or_b32 v41, 0x88000000, v8
+v_or_b32 v42, 0x99000000, v8
+s_mov_b32 m0, 0x3ff0000
+s_wait_alu 0xfffe
+v_movrelsd_2_b32 v41, v42
+v_mov_b32 v22, v41
+
+v_or_b32 v41, 0xaa000000, v8
+v_or_b32 v42, 0xbb000000, v8
+s_mov_b32 m0, 0x3ff
+s_wait_alu 0xfffe
+v_swaprel_b32 v41, v42
+v_mov_b32 v23, v41
+v_mov_b32 v24, v42
+
+v_or_b32 v41, 0xcc000000, v8
+v_or_b32 v42, 0xdd000000, v8
+s_mov_b32 m0, 0x400
+s_wait_alu 0xfffe
+v_movrelsd_b32 v41, v42
+v_mov_b32 v25, v41
+
+v_or_b32 v41, 0xee000000, v8
+v_or_b32 v42, 0xff000000, v8
+s_mov_b32 m0, 0x3ff0000
+s_wait_alu 0xfffe
+v_swaprel_b32 v41, v42
+v_mov_b32 v26, v41
+v_mov_b32 v27, v42
+s_mov_b32 m0, s74
+fold_results
 checkpoint 0
 
 
@@ -1620,6 +1955,58 @@ checkpoint 4
 
 
 ; Checkpoint 5: transcendental
+clear_results
+v_mov_b32 v8, 0
+gh_cts_bf16_input 0, 0x40a8
+gh_cts_bf16_input 1, 0x3fe0
+gh_cts_bf16_input 2, 0x4110
+gh_cts_bf16_input 3, 0x40c0
+gh_cts_bf16_input 4, 0x4000
+gh_cts_bf16_input 5, 0x4030
+gh_cts_bf16_input 6, 0x4070
+gh_cts_bf16_input 7, 0x40a8
+gh_cts_bf16_input 8, 0x40f8
+gh_cts_bf16_input 9, 0x4000
+gh_cts_bf16_input 10, 0x4088
+gh_cts_bf16_input 11, 0x4090
+gh_cts_bf16_input 12, 0x3fe0
+gh_cts_bf16_input 13, 0x4108
+gh_cts_bf16_input 14, 0x4070
+gh_cts_bf16_input 15, 0x40f8
+gh_cts_bf16_input 16, 0x40e0
+gh_cts_bf16_input 17, 0x40e8
+gh_cts_bf16_input 18, 0x4088
+gh_cts_bf16_input 19, 0x4030
+gh_cts_bf16_input 20, 0x40a8
+gh_cts_bf16_input 21, 0x40a0
+gh_cts_bf16_input 22, 0x4104
+gh_cts_bf16_input 23, 0x40b8
+gh_cts_bf16_input 24, 0x4020
+gh_cts_bf16_input 25, 0x4090
+gh_cts_bf16_input 26, 0x3fa0
+gh_cts_bf16_input 27, 0x40b0
+gh_cts_bf16_input 28, 0x3fa0
+gh_cts_bf16_input 29, 0x40a8
+gh_cts_bf16_input 30, 0x4020
+gh_cts_bf16_input 31, 0x3f80
+v_rcp_bf16 v16.l, v8.l
+v_nop
+v_rsq_bf16 v17.l, v8.l
+v_nop
+v_sqrt_bf16 v18.l, v8.l
+v_nop
+v_sin_bf16 v19.l, v8.l
+v_nop
+v_cos_bf16 v20.l, v8.l
+v_nop
+v_exp_bf16 v21.l, v8.l
+v_nop
+v_log_bf16 v22.l, v8.l
+v_nop
+v_tanh_bf16 v23.l, v8.l
+v_nop
+fold_results
+
 set_exec -1
 clear_results
 masked_region_begin 5
@@ -1671,6 +2058,41 @@ v_cvt_pk_bf8_f32 v29, v4, v5
 v_cvt_f32_fp8 v30, v28
 v_cvt_f32_bf8 v31, v29
 masked_region_end 6
+
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x00000000, 0x00000001
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0xffffffff, 0x00000001
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0xffff8000, 0x00007fff
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0xffffcfc7, 0x00005ba0
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x00001234, 0xffffedcc
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x00010000, 0xffff7fff
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x80008000, 0xffffffff
+
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00000000, 0x00000001
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x0000ffff, 0x00000000
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00008000, 0x00007fff
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00001234, 0x0000abcd
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00010000, 0xffffffff
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x80008000, 0x00008000
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0xffff7fff, 0x0000ffff
+
+gh_cts_pack_f32 0x00000000, 0x3f800000, 0x00000000, 0x00000000, 0x11223344
+gh_cts_pack_f32 0x3e800000, 0x3f000000, 0x3f800000, 0x00000001, 0x11223344
+gh_cts_pack_f32 0xbe800000, 0x3e800000, 0x42fe0000, 0x00000002, 0xaabbccdd
+gh_cts_pack_f32 0xbf000000, 0x3f000000, 0x437f0000, 0x00000003, 0x01020304
+gh_cts_pack_f32 0x3f000000, 0x3e800000, 0xbf800000, 0x00000000, 0xffffffff
+gh_cts_pack_f32 0xbe800000, 0xbf000000, 0x43820000, 0x00000003, 0x00000000
+
+gh_cts_sat_pack 0x00000000, 0x00000000, 0x00000000
+gh_cts_sat_pack 0x0001ffff, 0x01ff08f8, 0x010f10ff
+gh_cts_sat_pack 0x00ff0100, 0x7f0780f9, 0x7f0e0f10
+gh_cts_sat_pack 0x7fff8000, 0x807f10ef, 0xff10200a
+gh_cts_sat_pack 0x80017ffe, 0xf80708f7, 0x0f00010e
+
+gh_cts_packed_permute 0x01234567, 0x89abcdef, 0x01234567, 0x89abcdef, 0xfedcba98, 0x01234567, 0x89abcdef, 0x76543210, 0xfedcba98, 0x76543210, 0xfedcba98
+gh_cts_packed_permute 0x89abcdef, 0x01234567, 0xdeadbeef, 0x13579bdf, 0x2468ace0, 0x00112233, 0x44556677, 0x8899aabb, 0xccddeeff, 0x00000000, 0xffffffff
+gh_cts_packed_permute 0xfedcba98, 0x76543210, 0xffffffff, 0x00000000, 0xaaaaaaaa, 0xffffffff, 0x00000000, 0xaaaaaaaa, 0x55555555, 0x01234567, 0x89abcdef
+gh_cts_packed_permute 0x80000001, 0x10000008, 0x80000001, 0x00000002, 0x10000008, 0x80000001, 0x00000002, 0x00000004, 0x10000008, 0x0000f870, 0x0123456f
+
 checkpoint 6
 
 
@@ -1748,6 +2170,30 @@ v_sad_u16 v29, v1, v2, v0
 v_sad_u32 v30, v1, v2, v0
 v_msad_u8 v31, v1, v2, v0
 masked_region_end 9
+
+gh_cts_udot v_dot4_u32_u8, 0x00010203, 0x04050607, 0x00000000
+gh_cts_udot v_dot4_u32_u8, 0xff00aa55, 0x0010aa00, 0x00000011
+gh_cts_udot v_dot4_u32_u8, 0xffffffff, 0x01010101, 0xffff0000
+gh_cts_udot v_dot4_u32_u8, 0x800000ff, 0x02030405, 0x7ffffff0
+gh_cts_udot v_dot4_u32_u8, 0xffffffff, 0xffffffff, 0xfffffff0
+
+gh_cts_sudot v_dot4_i32_iu8, 0x00010203, 0x04050607, 0x00000000
+gh_cts_sudot v_dot4_i32_iu8, 0xff00aa55, 0x0010aa00, 0xffffffed
+gh_cts_sudot v_dot4_i32_iu8, 0x807f01ff, 0x7f80ff01, 0x00003039
+gh_cts_sudot v_dot4_i32_iu8, 0xffffffff, 0x01010101, 0xfffffff9
+gh_cts_sudot v_dot4_i32_iu8, 0x80808080, 0x80808080, 0x7fffff6c
+gh_cts_sudot v_dot4_i32_iu8, 0x80808080, 0xffffffff, 0x80000094
+
+gh_cts_udot v_dot8_u32_u4, 0x01234567, 0x76543210, 0x00000000
+gh_cts_udot v_dot8_u32_u4, 0xffffffff, 0x11111111, 0x0000007b
+gh_cts_udot v_dot8_u32_u4, 0x89abcdef, 0xfedcba98, 0x7ffffff0
+gh_cts_udot v_dot8_u32_u4, 0xffffffff, 0xffffffff, 0xfffffff0
+
+gh_cts_sudot v_dot8_i32_iu4, 0x01234567, 0x76543210, 0x00000000
+gh_cts_sudot v_dot8_i32_iu4, 0x89abcdef, 0xfedcba98, 0xffffffef
+gh_cts_sudot v_dot8_i32_iu4, 0x88888888, 0x88888888, 0x7fffff6c
+gh_cts_sudot v_dot8_i32_iu4, 0x88888888, 0x77777777, 0x80000094
+gh_cts_sudot v_dot8_i32_iu4, 0xffffffff, 0x11111111, 0x00000141
 checkpoint 9
 
 
@@ -1988,6 +2434,122 @@ checkpoint 16
 
 
 ; Checkpoint 17: cross_lane
+; Read the first active lane and lane seven from a per-lane sequence.
+clear_results
+v_mul_lo_u32 v8, 17, v3
+v_add_nc_u32 v8, 1000, v8
+v_readfirstlane_b32 s74, v8
+v_readlane_b32 s75, v8, 7
+s_wait_alu 0xf1ff
+v_mov_b32 v16, 32
+v_mov_b32 v17, s74
+v_mov_b32 v18, s75
+fold_results
+
+; Feed the low mask count into the high count, even in wave32.
+clear_results
+v_and_b32 v8, 3, v3
+v_add_nc_u32 v8, 5, v8
+v_mbcnt_lo_u32_b32 v16, 0xb6db6db6, v8
+v_mbcnt_hi_u32_b32 v17, 0x6db6db6d, v16
+fold_results
+
+; For lanes 0..63, (lane * 37) >> 8 equals lane / 7.
+clear_results
+v_mul_lo_u32 v8, 37, v3
+v_lshrrev_b32 v8, 8, v8
+v_mul_lo_u32 v8, 7, v8
+v_sub_nc_u32 v8, v3, v8
+v_cmp_eq_u32 vcc_lo, v8, 3
+gh_cts_copy_mask v16, v17
+
+v_add_nc_u32 v8, 1, v3
+v_mul_lo_u32 v9, 3, v8
+v_cmp_lt_u32 vcc_lo, v9, 50
+gh_cts_copy_mask v18, v19
+
+v_sub_nc_u32 v9, v3, 16
+v_cmp_lt_i32 vcc_lo, v9, -3
+gh_cts_copy_mask v20, v21
+
+; The largest lane product fits in a DWORD, but the compare reads both words.
+v_mul_lo_u32 v8, 1000003, v8
+v_mov_b32 v9, 0
+v_mov_b32 v10, 20000060
+v_mov_b32 v11, 0
+v_cmp_ge_u64 vcc_lo, v[8:9], v[10:11]
+gh_cts_copy_mask v22, v23
+
+v_sub_nc_u32 v8, v3, 12
+v_ashrrev_i32 v9, 31, v8
+v_mov_b32 v10, 0
+v_cmp_ge_i64 vcc_lo, v[8:9], v[10:11]
+gh_cts_copy_mask v24, v25
+fold_results
+
+
+; Ballot lanes with (lane % 5 == 2) or the last lane, then test each mask bit.
+; For these wave sizes, (lane * 205) >> 10 gives lane / 5.
+clear_results
+v_mul_lo_u32 v8, 205, v3
+v_lshrrev_b32 v8, 10, v8
+v_mul_lo_u32 v8, 5, v8
+v_sub_nc_u32 v8, v3, v8
+v_cmp_eq_u32 vcc_lo, 2, v8
+s_wait_alu 0xf1ff
+v_cndmask_b32_e64 v8, 0, 1, vcc_lo
+v_cmp_eq_u32 vcc_lo, 31, v3
+s_wait_alu 0xf1ff
+v_cndmask_b32_e64 v8, v8, 1, vcc_lo
+v_cmp_ne_u32 vcc_lo, 0, v8
+gh_cts_copy_mask v16, v17
+v_lshrrev_b32 v18, v3, v16
+v_and_b32 v18, 1, v18
+fold_results
+
+; Use distinguishable lane tags for the CTS cross-lane cases.
+v_mul_lo_u32 v8, 0x21, v3
+v_add_nc_u32 v8, 0x13, v8
+v_or_b32 v8, 0x9e370000, v8
+
+; Rotate gather/scatter, exchange wave halves, and fetch inactive lanes.
+clear_results
+v_add_nc_u32 v9, 1, v3
+v_and_b32 v9, 31, v9
+v_lshlrev_b32 v9, 2, v9
+v_xor_b32 v10, 16, v3
+v_lshlrev_b32 v10, 2, v10
+ds_bpermute_b32 v16, v9, v8
+ds_permute_b32 v17, v9, v8
+ds_bpermute_fi_b32 v19, v9, v8
+ds_bpermute_b32 v20, v10, v8
+ds_permute_b32 v21, v10, v8
+s_wait_dscnt 0
+; The compiler uses the same gather for wave_shuffle.
+v_mov_b32 v18, v16
+v_mov_b32 v22, 0xc001d00d
+v_mov_b32 v23, 0xc001d00d
+set_exec 0x55555555
+ds_bpermute_b32 v22, v9, v8
+ds_bpermute_fi_b32 v23, v9, v8
+s_wait_dscnt 0
+set_exec -1
+fold_results
+
+clear_results
+ds_swizzle_b32 v16, v8 offset:0x041f
+ds_swizzle_b32 v17, v8 offset:0x80b1
+s_wait_dscnt 0
+fold_results
+
+; UPDATE_DPP writes enabled rows and retains the old value elsewhere.
+clear_results
+v_not_b32 v17, v8
+v_mov_b32 v16, v8 quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf
+v_mov_b32 v17, v8 quad_perm:[1,0,3,2] row_mask:0x5 bank_mask:0xf
+v_mov_b32 v18, v8 dpp8:[1,0,3,2,5,4,7,6]
+fold_results
+
 clear_results
 v_mov_b32 v16, v1
 v_mov_b32 v17, v1 quad_perm:[3,2,1,0]
@@ -2015,6 +2577,7 @@ checkpoint 17
 
 
 ; Checkpoint 18: reduction
+gh_cts_integer_reductions 32, vcc_lo
 clear_results
 v_mov_b32 v16, v0
 ; XOR butterfly: all lanes see the sum of their wave.
@@ -24665,6 +25228,40 @@ s_lshl_b32 s12, ttmp9, 12
 s_wait_alu 0xfffe
 s_add_u32 s14, s14, s12
 s_addc_u32 s15, s15, 0
+; Each wave owns a 256-byte span for the 160-byte CTS scalar-load input.
+v_readfirstlane_b32 s21, v0
+s_wait_alu 0xf1ff
+s_lshl_b32 s21, s21, 3
+s_add_u32 s22, s14, s21
+s_addc_u32 s23, s15, 0
+s_wait_alu 0xfffe
+v_mov_b32 v54, 0
+set_exec 1
+gh_cts_scalar_input 0, 0x724d2803, 0x06e1bc97, 0x9a75502b, 0x2e09e4bf
+gh_cts_scalar_input 16, 0xc29d7853, 0x56310ce7, 0xeac5a07b, 0x7e59340f
+gh_cts_scalar_input 32, 0x12edc8a3, 0xa6815c37, 0x3a15f0cb, 0xcea9845f
+gh_cts_scalar_input 48, 0x623d18f3, 0xf6d1ac87, 0x8a65401b, 0x1ef9d4af
+gh_cts_scalar_input 64, 0xb28d6843, 0x4621fcd7, 0xdab5906b, 0x6e4924ff
+gh_cts_scalar_input 80, 0x02ddb893, 0x96714c27, 0x2a05e0bb, 0xbe99744f
+gh_cts_scalar_input 96, 0x522d08e3, 0xe6c19c77, 0x7a55300b, 0x0ee9c49f
+gh_cts_scalar_input 112, 0xa27d5833, 0x3611ecc7, 0xcaa5805b, 0x5e3914ef
+gh_cts_scalar_input 128, 0xf2cda883, 0x86613c17, 0x8001fe81, 0xae89cafe
+gh_cts_scalar_input 144, 0x421df8d3, 0xd6b18c67, 0x6a4520fb, 0xfed9b48f
+s_wait_storecnt 0
+set_exec -1
+s_dcache_inv
+s_wait_kmcnt 0
+gh_cts_scalar_load s_load_b32, s32, 0, 1
+gh_cts_scalar_load s_load_b64, s[32:33], 4, 2
+gh_cts_scalar_load s_load_b96, s[32:34], 12, 3
+gh_cts_scalar_load s_load_b128, s[32:35], 24, 4
+gh_cts_scalar_load s_load_b256, s[32:39], 40, 8
+gh_cts_scalar_load s_load_b512, s[32:47], 72, 16
+gh_cts_scalar_load s_load_i8, s32, 136, 1
+gh_cts_scalar_load s_load_u8, s32, 137, 1
+gh_cts_scalar_load s_load_i16, s32, 138, 1
+gh_cts_scalar_load s_load_u16, s32, 140, 1
+
 ; VMEM producers and dependent SMEM loads share SE scope, above the WGP caches.
 v_lshlrev_b32 v53, 6, v0
 v_mov_b32 v8, v1
@@ -60364,7 +60961,7 @@ set_exec -1
 ; vop3 plain: vpermlaneidxgenb32
 v_mov_b32 v64, 0x3f800000
 v_xor_b32 v64, v64, v3
-s_mov_b32 s22, 0x3f800000
+s_mov_b32 s22, 8
 s_mov_b32 m0, 0
 s_wait_alu 0xfffe
 v_mov_b32 v24, 0xa5a5a5a5
@@ -62391,6 +62988,2072 @@ v_mov_b32 v22, s26
 s_mov_b32 exec_lo, -1
 checkpoint 765
 
+.include "scalar_math.inc"
+
+; Checkpoint 766: cts_math_f32
+clear_results
+gh_math_f32 vcc_lo, 1250
+checkpoint 766
+
+; Checkpoint 767: cts_math_f64
+clear_results
+gh_math_f64 vcc_lo, 1250
+checkpoint 767
+
+; Checkpoint 768: cts_math_f16
+clear_results
+gh_math_f16 vcc_lo, 1250, .l
+checkpoint 768
+
+; Checkpoint 769: cts_ldexp_f32_f16
+clear_results
+gh_ldexp_f32_f16 vcc_lo, .l
+checkpoint 769
+
+; Checkpoint 770: cts_ldexp_f64
+clear_results
+gh_ldexp_f64 vcc_lo
+checkpoint 770
+
+; Each block word carries the original CTS lane and slot coordinates.
+.macro gh_block_data tag
+v_mul_lo_u32 v10, 0x00010101, v3
+v_xor_b32 v10, 0x41000000, v10
+.set .Lslot\@, 0
+.rept 32
+v_xor_b32 v[96+.Lslot\@], (.Lslot\@*0x0103070b) ^ \tag, v10
+.set .Lslot\@, .Lslot\@+1
+.endr
+.endm
+
+.macro gh_block_registers value
+.set .Lreg\@, 96
+.rept 32
+v_mov_b32 v[.Lreg\@], \value
+.set .Lreg\@, .Lreg\@+1
+.endr
+.endm
+
+.macro gh_block_results offset
+.set .Lreg\@, 16
+.rept 16
+v_mov_b32 v[.Lreg\@], v[80+\offset+.Lreg\@]
+.set .Lreg\@, .Lreg\@+1
+.endr
+.endm
+
+.macro gh_memory_region
+; The 4 KiB workspace fits one 32-lane wave at 128 bytes per lane.
+; Wait for both waves to finish earlier uses before reusing it.
+s_wait_storecnt 0
+s_barrier_signal -1
+s_barrier_wait -1
+s_load_b64 s[14:15], s[0:1], 32
+s_wait_kmcnt 0
+s_lshl_b32 s12, ttmp9, 12
+s_wait_alu 0xfffe
+s_add_u32 s14, s14, s12
+s_addc_u32 s15, s15, 0
+v_lshlrev_b32 v54, 7, v3
+s_wait_alu 0xfffe
+v_add_co_u32 v52, vcc_lo, s14, v54
+s_wait_alu 0xfffd
+v_add_co_ci_u32 v53, vcc_lo, s15, 0, vcc_lo
+v_readfirstlane_b32 s16, v0
+s_wait_alu 0xf1ff
+.endm
+
+gh_memory_region
+
+; Checkpoints 771-772: sparse global load, including all destination holes.
+gh_block_registers 0xa5c39e71
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lblock_load_done
+gh_block_data 0
+.set .Lword, 0
+.rept 8
+global_store_b128 v54, v[96+.Lword:99+.Lword], s[14:15] offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_storecnt 0
+gh_block_registers 0xa5c39e71
+s_mov_b32 m0, 0x80018089
+s_wait_alu 0xfffe
+global_load_block v[96:127], v[52:53], off
+s_wait_loadcnt 0
+.Lblock_load_done:
+gh_block_results 0
+checkpoint 771
+gh_block_results 16
+checkpoint 772
+
+; Checkpoints 773-774: sparse global store into independently initialized canaries.
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lblock_store_done
+gh_block_registers 0xa5c39e71
+.set .Lword, 0
+.rept 8
+global_store_b128 v54, v[96+.Lword:99+.Lword], s[14:15] offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_storecnt 0
+gh_block_data 0x77777777
+s_mov_b32 m0, 0x80018089
+s_wait_alu 0xfffe
+global_store_block v[52:53], v[96:127], off
+s_wait_storecnt 0
+.set .Lword, 0
+.rept 8
+global_load_b128 v[96+.Lword:99+.Lword], v54, s[14:15] offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_loadcnt 0
+.Lblock_store_done:
+gh_block_results 0
+checkpoint 773
+gh_block_results 16
+checkpoint 774
+
+; Exercise the load and store masks within the first 16 private DWORDs.
+; The execution harness checks the full masks.
+gh_block_data 0x33333333
+.set .Lword, 0
+.rept 4
+scratch_store_b128 off, v[96+.Lword:99+.Lword], off offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_storecnt 0
+gh_block_registers 0xa5c39e71
+s_mov_b32 m0, 0x8089
+s_wait_alu 0xfffe
+scratch_load_block v[96:127], off, off
+s_wait_loadcnt 0
+gh_block_results 0
+checkpoint 775
+
+gh_block_registers 0xa5c39e71
+.set .Lword, 0
+.rept 4
+scratch_store_b128 off, v[96+.Lword:99+.Lword], off offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_storecnt 0
+gh_block_data 0x55555555
+s_mov_b32 m0, 0x0412
+s_wait_alu 0xfffe
+scratch_store_block off, v[96:127], off
+s_wait_storecnt 0
+.set .Lword, 0
+.rept 4
+scratch_load_b128 v[96+.Lword:99+.Lword], off, off offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_loadcnt 0
+s_mov_b32 m0, 0
+gh_block_results 0
+checkpoint 776
+
+; Build the original byte pattern, 1 + 17*byte + 29*lane, four bytes at
+; a time. The ordinary DS stores form an independent input for LDS-to-global.
+.macro gh_async_input
+v_mul_lo_u32 v10, 29, v3
+.set .Lbyte\@, 0
+.rept 32
+v_mov_b32 v[96+.Lbyte\@/4], 0
+.set .Lpart\@, 0
+.rept 4
+v_add_nc_u32 v11, ((1+17*(.Lbyte\@+.Lpart\@))&255), v10
+v_and_b32 v11, 255, v11
+v_lshl_or_b32 v[96+.Lbyte\@/4], v11, 8*.Lpart\@, v[96+.Lbyte\@/4]
+.set .Lpart\@, .Lpart\@+1
+.endr
+.set .Lbyte\@, .Lbyte\@+4
+.endr
+.endm
+
+; Keep the 32-byte slots and eight-byte payload offset from CTS.
+.macro gh_async_pairs op, store=0
+.set .Lasync_offset\@, 8
+.irp width,8,32,64,128
+v_add_nc_u32 v55, .Lasync_offset\@, v54
+v_add_nc_u32 v56, .Lasync_offset\@, v57
+.if \store
+\op\()_b\width v55, v56, s[14:15]
+.else
+\op\()_b\width v56, v55, s[14:15]
+.endif
+.set .Lasync_offset\@, .Lasync_offset\@+32
+.endr
+s_wait_asynccnt 0
+.endm
+
+.macro gh_async_global_write
+.set .Lword\@, 0
+.rept 8
+global_store_b128 v54, v[96+.Lword\@:99+.Lword\@], s[14:15] offset:4*.Lword\@
+.set .Lword\@, .Lword\@+4
+.endr
+s_wait_storecnt 0
+.endm
+
+.macro gh_async_global_read
+.set .Lword\@, 0
+.rept 8
+global_load_b128 v[96+.Lword\@:99+.Lword\@], v54, s[14:15] offset:4*.Lword\@
+.set .Lword\@, .Lword\@+4
+.endr
+s_wait_loadcnt 0
+.endm
+
+; Check the two halves of each 128-byte destination. The second wave
+; contributes zero result words and leaves the 4 KiB workspace untouched.
+gh_memory_region
+gh_block_registers 0
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lasync_load_done
+; Put LDS in the upper 4 KiB so LDS and global offsets cannot alias.
+v_add_nc_u32 v57, 4096, v54
+gh_async_input
+gh_async_global_write
+v_mov_b32 v96, 0xd7d7d7d7
+v_mov_b32 v97, v96
+v_mov_b32 v98, v96
+v_mov_b32 v99, v96
+.irp offset,0,16,32,48,64,80,96,112
+ds_store_b128 v57, v[96:99] offset:\offset
+.endr
+s_wait_dscnt 0
+gh_async_pairs global_load_async_to_lds
+.set .Lword, 0
+.rept 8
+ds_load_b128 v[96+.Lword:99+.Lword], v57 offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_dscnt 0
+.Lasync_load_done:
+gh_block_results 0
+checkpoint 777
+gh_block_results 16
+checkpoint 778
+
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lasync_roundtrip_done
+gh_block_registers 0xd7d7d7d7
+gh_async_global_write
+gh_async_pairs global_store_async_from_lds, 1
+gh_async_global_read
+.Lasync_roundtrip_done:
+gh_block_results 0
+checkpoint 779
+gh_block_results 16
+checkpoint 780
+
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lasync_store_done
+gh_async_input
+.set .Lword, 0
+.rept 8
+ds_store_b128 v57, v[96+.Lword:99+.Lword] offset:4*.Lword
+.set .Lword, .Lword+4
+.endr
+s_wait_dscnt 0
+gh_block_registers 0xd7d7d7d7
+gh_async_global_write
+gh_async_pairs global_store_async_from_lds, 1
+gh_async_global_read
+.Lasync_store_done:
+gh_block_results 0
+checkpoint 781
+gh_block_results 16
+checkpoint 782
+
+; Pack coordinate labels from the CTS input: label(m,k) is 16*k+m.
+; The narrow formats spread the coordinate bits over successive trials.
+.macro gh_transpose_pack bits, count, step, trial
+.irp reg,64,65,66,67
+v_mov_b32 v\reg, 0
+.endr
+.if \bits*\trial < 32
+.set .Lelem\@, 0
+.rept \count
+.set .Lbit\@, \bits*.Lelem\@
+.set .Lreg\@, 64+.Lbit\@/32
+.set .Lshift\@, .Lbit\@%32
+v_add_nc_u32 v13, \step*.Lelem\@, v10
+v_bfe_u32 v13, v13, \bits*\trial, \bits
+v_lshl_or_b32 v[.Lreg\@], v13, .Lshift\@, v[.Lreg\@]
+.if .Lshift\@+\bits > 32
+v_lshrrev_b32 v13, 32-.Lshift\@, v13
+v_or_b32 v[.Lreg\@+1], v13, v[.Lreg\@+1]
+.endif
+.set .Lelem\@, .Lelem\@+1
+.endr
+.endif
+.endm
+
+.macro gh_transpose_trial space, trial
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltranspose_done\@
+
+; TR4 and TR6 inputs are packed column-major, one column per writer lane.
+v_lshlrev_b32 v10, 4, v3
+v_lshlrev_b32 v36, 3, v3
+gh_transpose_pack 4, 16, 1, \trial
+.ifc \space,global
+global_store_b64 v36, v[64:65], s[14:15]
+.else
+ds_store_b64 v36, v[64:65]
+.endif
+v_mad_u32_u24 v37, v3, 12, 256
+gh_transpose_pack 6, 16, 1, \trial
+.ifc \space,global
+global_store_b96 v37, v[64:66], s[14:15]
+.else
+ds_store_b96 v37, v[64:66]
+.endif
+; TR6 request columns are 4*(lane>>3) + (lane&3) + 16*((lane>>2)&1).
+v_bfe_u32 v37, v3, 3, 2
+v_lshlrev_b32 v37, 2, v37
+v_and_b32 v9, 3, v3
+v_or_b32 v37, v37, v9
+v_and_b32 v9, 4, v3
+v_lshl_or_b32 v37, v9, 2, v37
+v_mad_u32_u24 v37, v37, 12, 256
+
+; TR16 and global TR8 use two row halves of each column.
+v_lshrrev_b32 v9, 1, v3
+v_and_b32 v9, 8, v9
+v_and_b32 v12, 7, v3
+v_or_b32 v9, v9, v12
+v_and_b32 v12, 8, v3
+v_lshl_or_b32 v10, v9, 4, v12
+v_mad_u32_u24 v39, v10, 2, 896
+gh_transpose_pack 16, 8, 1, \trial
+.ifc \space,global
+global_store_b128 v39, v[64:67], s[14:15]
+v_add_nc_u32 v38, 640, v10
+gh_transpose_pack 8, 8, 1, \trial
+global_store_b64 v38, v[64:65], s[14:15]
+s_wait_storecnt 0
+global_load_tr4_b64 v[16:17], v36, s[14:15]
+global_load_tr6_b96 v[18:20], v37, s[14:15]
+global_load_tr8_b64 v[22:23], v38, s[14:15]
+global_load_tr16_b128 v[24:27], v39, s[14:15]
+s_wait_loadcnt 0
+.else
+ds_store_b128 v39, v[64:67]
+; DS TR8 instead uses row-major input, split into eight-column halves.
+v_lshrrev_b32 v9, 1, v3
+v_and_b32 v9, 12, v9
+v_and_b32 v12, 3, v3
+v_or_b32 v9, v9, v12
+v_and_b32 v12, 4, v3
+v_lshlrev_b32 v12, 1, v12
+v_lshl_or_b32 v38, v9, 4, v12
+v_add_nc_u32 v38, 640, v38
+v_lshl_or_b32 v10, v12, 4, v9
+gh_transpose_pack 8, 8, 16, \trial
+ds_store_b64 v38, v[64:65]
+s_wait_dscnt 0
+ds_load_tr4_b64 v[16:17], v36
+ds_load_tr6_b96 v[18:20], v37
+ds_load_tr8_b64 v[22:23], v38
+ds_load_tr16_b128 v[24:27], v39
+s_wait_dscnt 0
+.endif
+.Ltranspose_done\@:
+.endm
+
+gh_memory_region
+gh_transpose_trial global, 0
+checkpoint 783
+gh_transpose_trial lds, 0
+checkpoint 784
+gh_transpose_trial global, 1
+checkpoint 785
+gh_transpose_trial lds, 1
+checkpoint 786
+gh_transpose_trial global, 2
+checkpoint 787
+gh_transpose_trial lds, 2
+checkpoint 788
+
+; The FPSan wrappers used linear lane addresses and these raw bit patterns.
+; F16 and BF16 share the same TR16 instruction and input words.
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Llinear_ds_done
+
+v_lshlrev_b32 v36, 3, v3
+v_add_nc_u32 v64, 0x12345670, v3
+v_mov_b32 v65, 0x89abcdef
+v_sub_nc_u32 v65, v65, v3
+ds_store_b64 v36, v[64:65]
+
+v_mad_u32_u24 v37, v3, 12, 256
+v_add_nc_u32 v64, 0x0f1e2d3c, v3
+v_mov_b32 v65, 0x4b5a6978
+v_sub_nc_u32 v65, v65, v3
+v_mad_u32_u24 v66, v3, 3, 0x8c7d6e5f
+ds_store_b96 v37, v[64:66]
+
+v_add_nc_u32 v38, 640, v36
+v_mul_lo_u32 v64, 0x01010101, v3
+v_add_nc_u32 v64, 0x13121110, v64
+v_add_nc_u32 v65, 0x04040404, v64
+ds_store_b64 v38, v[64:65]
+global_store_b64 v38, v[64:65], s[14:15]
+
+v_mad_u32_u24 v39, v3, 16, 896
+v_mul_lo_u32 v64, 0x00080008, v3
+v_add_nc_u32 v64, 0x30013000, v64
+v_add_nc_u32 v65, 0x00020002, v64
+v_add_nc_u32 v66, 0x00040004, v64
+v_add_nc_u32 v67, 0x00060006, v64
+ds_store_b128 v39, v[64:67]
+global_store_b128 v39, v[64:67], s[14:15]
+
+s_wait_dscnt 0
+ds_load_tr4_b64 v[16:17], v36
+ds_load_tr6_b96 v[18:20], v37
+ds_load_tr8_b64 v[22:23], v38
+ds_load_tr16_b128 v[24:27], v39
+s_wait_dscnt 0
+.Llinear_ds_done:
+checkpoint 789
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Llinear_global_done
+s_wait_storecnt 0
+global_load_tr8_b64 v[22:23], v38, s[14:15]
+global_load_tr16_b128 v[24:27], v39, s[14:15]
+; The other CTS wrapper also used the element-scaled address form.
+v_lshrrev_b32 v38, 4, v39
+global_load_tr16_b128 v[28:31], v38, s[14:15] scale_offset
+s_wait_loadcnt 0
+.Llinear_global_done:
+checkpoint 790
+
+; Each workgroup has 64 lanes. Four batches visit every E5M3 byte.
+; CLAMP selects the unsigned E5M3 format for these opcodes.
+.macro gh_e5m3 base
+clear_results
+v_add_nc_u32 v8, \base, v0
+.irp byte,0,1,2,3
+v_lshlrev_b32 v9, 8*\byte, v8
+v_cvt_f32_fp8_e64 v[16+\byte], v9 byte_sel:\byte clamp
+; Only the NaN class is part of the original decode assertion.
+v_cmp_class_f32_e64 vcc_lo, v[16+\byte], 3
+v_cndmask_b32 v[16+\byte], v[16+\byte], 0x7fc00000, vcc_lo
+.endr
+; Limit the pack and stochastic paths to exactly representable finite values.
+v_min_u32 v9, 254, v8
+v_cvt_f32_fp8_e64 v10, v9 clamp
+v_lshrrev_b32 v11, 1, v9
+v_cvt_f32_fp8_e64 v11, v11 clamp
+v_mov_b32 v20, 0xa5a5a5a5
+v_mov_b32 v21, 0xa5a5a5a5
+v_cvt_pk_fp8_f32 v20.l, v10, v11 clamp
+v_cvt_pk_fp8_f32 v21.h, v10, v11 op_sel:[0,0,1] clamp
+v_cvt_f32_fp8_e64 v22, v20 clamp
+v_mov_b32 v23, 0xdeadbeef
+v_add_nc_u32 v12, 0x1234, v9
+v_cvt_sr_fp8_f32 v23, v10, v12 byte_sel:2 clamp
+.endm
+
+gh_e5m3 0
+checkpoint 791
+gh_e5m3 64
+checkpoint 792
+gh_e5m3 128
+checkpoint 793
+gh_e5m3 192
+checkpoint 794
+
+; Each byte receives the original seed, updating the same destination word.
+.macro gh_sr_byte_chain op, dst, a, b, c, d, half
+v_mov_b32 \dst, 0
+v_mov_b32 v8, \a
+v_mov_b32 v9, 0x111
+\op \dst, v8\half, v9 byte_sel:0
+v_mov_b32 v8, \b
+v_mov_b32 v9, 0x222
+\op \dst, v8\half, v9 byte_sel:1
+v_mov_b32 v8, \c
+v_mov_b32 v9, 0x333
+\op \dst, v8\half, v9 byte_sel:2
+v_mov_b32 v8, \d
+v_mov_b32 v9, 0x444
+\op \dst, v8\half, v9 byte_sel:3
+.endm
+
+clear_results
+gh_sr_byte_chain v_cvt_sr_fp8_f32, v16, 1.0, -2.0, 0.5, 3.0
+gh_sr_byte_chain v_cvt_sr_bf8_f32, v17, 1.0, -2.0, 0.5, 3.0
+gh_sr_byte_chain v_cvt_sr_fp8_f16, v18, 0x3c00, 0xc000, 0x3800, 0x4200, .l
+gh_sr_byte_chain v_cvt_sr_bf8_f16, v19, 0x3c00, 0xc000, 0x3800, 0x4200, .l
+v_mov_b32 v20, 0xaabbccdd
+v_mov_b32 v8, 3.0
+v_mov_b32 v9, 0x9999
+v_cvt_sr_fp8_f32 v20, v8, v9 byte_sel:2
+checkpoint 795
+
+; These eight input pairs are exactly representable in both destination
+; formats. The midpoint seed sweep is covered by decoded unit tests.
+.macro gh_sr_half_pair lane, a, b
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_cmp_eq_u32 vcc_lo, \lane, v12
+v_cndmask_b32 v10, v10, v8, vcc_lo
+v_cndmask_b32 v11, v11, v9, vcc_lo
+.endm
+
+clear_results
+v_and_b32 v12, 7, v3
+v_mov_b32 v10, 0
+v_mov_b32 v11, 0
+gh_sr_half_pair 0, 0.0, 1.0
+gh_sr_half_pair 1, 1.0, -1.0
+gh_sr_half_pair 2, -2.0, 2.0
+gh_sr_half_pair 3, 0.5, -0.5
+gh_sr_half_pair 4, 3.0, 4.0
+gh_sr_half_pair 5, -0.25, 0.125
+gh_sr_half_pair 6, 16.0, -8.0
+gh_sr_half_pair 7, -1.5, 6.0
+v_mul_lo_u32 v13, 0x9e3779b9, v12
+v_add_nc_u32 v13, 0x80000000, v13
+v_add_nc_u32 v14, 0xabcd, v12
+v_cvt_sr_pk_f16_f32 v16, v10, v11, v13
+v_cvt_sr_pk_bf16_f32 v17, v10, v11, v14
+v_mov_b32 v10, 0x3f801000
+v_mov_b32 v11, 1.0
+v_mov_b32 v13, 0x80000000
+v_cvt_sr_pk_f16_f32 v18, v10, v11, v13
+checkpoint 796
+
+clear_results
+gh_classify vcc_lo, 1250, 32, .l
+checkpoint 797
+
+clear_results
+gh_float_reduce vcc_lo, 1250, 32
+checkpoint 798
+
+; Cover every byte in both formats, including special values and byte selectors.
+.macro gh_fp8_half_decode base
+clear_results
+v_add_nc_u32 v8, \base, v0
+v_mov_b32 v10, 3
+.irp byte,0,1,2,3
+v_lshlrev_b32 v9, 8*\byte, v8
+.if \byte == 0
+v_cvt_f16_fp8_e32 v16.l, v9
+v_cvt_f16_bf8_e32 v20.l, v9
+.else
+v_cvt_f16_fp8_e64 v[16+\byte].l, v9 byte_sel:\byte
+v_cvt_f16_bf8_e64 v[20+\byte].l, v9 byte_sel:\byte
+.endif
+v_cmp_class_f16 vcc_lo, v[16+\byte].l, v10.l
+v_cndmask_b32 v[16+\byte], v[16+\byte], 0x7e00, vcc_lo
+v_cmp_class_f16 vcc_lo, v[20+\byte].l, v10.l
+v_cndmask_b32 v[20+\byte], v[20+\byte], 0x7e00, vcc_lo
+.endr
+.endm
+
+gh_fp8_half_decode 0
+checkpoint 799
+gh_fp8_half_decode 64
+checkpoint 800
+gh_fp8_half_decode 128
+checkpoint 801
+gh_fp8_half_decode 192
+checkpoint 802
+
+; Use the original 64 pairs of signed four-bit integer numerators.
+clear_results
+v_lshrrev_b32 v12, 2, v0
+gh_input_word v8, vcc_lo, v12, 0x41dd1e2e, 0xf1221332, 0xd4043dd2, 0x2f13f312, 0xc310dc10, 0xdf21feff, 0xf2f41d1d, 0x0d20e04d, 0x312cf3c2, 0x334e42df, 0x13f4332e, 0xdccdee2c, 0xfdd4cd40, 0x30312ec2, 0xf31ccdce, 0x2dccf13c
+v_and_b32 v13, 3, v0
+v_lshlrev_b32 v13, 3, v13
+v_lshrrev_b32 v8, v13, v8
+v_bfe_i32 v10, v8, 0, 4
+v_bfe_i32 v11, v8, 4, 4
+v_cvt_f32_i32 v10, v10
+v_cvt_f32_i32 v11, v11
+v_cvt_pk_rtz_f16_f32 v8, v10, v11
+v_cvt_pk_fp8_f16 v16.l, v8
+v_cvt_pk_bf8_f16 v17.l, v8
+v_cvt_pk_f16_fp8 v18, v16.l
+v_cvt_pk_f16_bf8 v19, v17.l
+
+; Restart the generator, as the single-input stochastic test does.
+gh_input_word v8, vcc_lo, v12, 0x01fe02fe, 0x0401fdfd, 0x01030302, 0xff010202, 0x03fdfd02, 0xfd040004, 0xff030102, 0x02ff0103, 0xfdfc0100, 0xfc030100, 0xfffeffff, 0xfdff0201, 0x01fd01fd, 0xff02ff04, 0xfe0004fd, 0x00fd0200
+v_bfe_i32 v8, v8, v13, 8
+v_cvt_f32_i32 v8, v8
+v_cvt_f16_f32 v8.l, v8
+v_add_nc_u32 v9, 0x1234, v0
+v_cvt_sr_fp8_f16 v20, v8.l, v9
+v_cvt_sr_bf8_f16 v21, v8.l, v9
+v_cvt_f16_fp8 v22.l, v20
+v_cvt_f16_bf8 v23.l, v21
+checkpoint 803
+
+; Native exact vectors from the scaled conversion CTS. The unpack scale
+; fills all four bytes so both halves of an active wave see the same factor.
+v_mov_b32 v64, 0x3f000000
+v_mov_b32 v65, 0xbf800000
+v_mov_b32 v66, 0x3fc00000
+v_mov_b32 v67, 0xc0000000
+v_mov_b32 v68, 0x40400000
+v_mov_b32 v69, 0xc0800000
+v_mov_b32 v70, 0x40c00000
+v_mov_b32 v71, 0xbf000000
+v_mov_b32 v72, 0x3f800000
+v_mov_b32 v73, 0x40000000
+v_mov_b32 v74, 0x40800000
+v_mov_b32 v75, 0xbfc00000
+v_mov_b32 v76, 0xc0400000
+v_mov_b32 v77, 0xc0c00000
+v_mov_b32 v78, 0x00000000
+v_mov_b32 v79, 0xc0000000
+v_mov_b32 v80, 0xbc003800
+v_mov_b32 v81, 0xc0003e00
+v_mov_b32 v82, 0xc4004200
+v_mov_b32 v83, 0xb8004600
+v_mov_b32 v84, 0x40003c00
+v_mov_b32 v85, 0xbe004400
+v_mov_b32 v86, 0xc600c200
+v_mov_b32 v87, 0xc0000000
+v_mov_b32 v88, 0xbf803f00
+v_mov_b32 v89, 0xc0003fc0
+v_mov_b32 v90, 0xc0804040
+v_mov_b32 v91, 0xbf0040c0
+v_mov_b32 v92, 0x40003f80
+v_mov_b32 v93, 0xbfc04080
+v_mov_b32 v94, 0xc0c0c040
+v_mov_b32 v95, 0xc0000000
+
+; cts_scale_pack_pk8_f32
+clear_results
+v_cvt_scalef32_pk8_fp4_f32 v16, v[64:71], 1.0
+v_cvt_scalef32_sr_pk8_fp4_f32 v17, v[64:71], 0x55, 1.0
+v_cvt_scalef32_pk8_fp8_f32 v[18:19], v[64:71], 1.0
+v_cvt_scalef32_sr_pk8_fp8_f32 v[20:21], v[64:71], 0x1234abcd, 1.0
+v_cvt_scalef32_pk8_bf8_f32 v[22:23], v[64:71], 1.0
+v_cvt_scalef32_sr_pk8_bf8_f32 v[24:25], v[64:71], 0x1234abcd, 1.0
+v_cvt_scalef32_pk8_fp8_f32 v[26:27], v[64:71], 2.0
+checkpoint 804
+
+; cts_scale_pack_pk16_f32
+clear_results
+v_cvt_scalef32_pk16_fp6_f32 v[16:18], v[64:79], 1.0
+v_cvt_scalef32_sr_pk16_fp6_f32 v[20:22], v[64:79], 0x99, 1.0
+v_cvt_scalef32_pk16_bf6_f32 v[24:26], v[64:79], 1.0
+v_cvt_scalef32_sr_pk16_bf6_f32 v[28:30], v[64:79], 0x99, 1.0
+checkpoint 805
+
+; cts_scale_pack_pk8_f16
+clear_results
+v_cvt_scalef32_pk8_fp4_f16 v16, v[80:83], 1.0
+v_cvt_scalef32_sr_pk8_fp4_f16 v17, v[80:83], 0x55, 1.0
+v_cvt_scalef32_pk8_fp8_f16 v[18:19], v[80:83], 1.0
+v_cvt_scalef32_sr_pk8_fp8_f16 v[20:21], v[80:83], 0x1234abcd, 1.0
+v_cvt_scalef32_pk8_bf8_f16 v[22:23], v[80:83], 1.0
+v_cvt_scalef32_sr_pk8_bf8_f16 v[24:25], v[80:83], 0x1234abcd, 1.0
+checkpoint 806
+
+; cts_scale_pack_pk16_f16
+clear_results
+v_cvt_scalef32_pk16_fp6_f16 v[16:18], v[80:87], 1.0
+v_cvt_scalef32_sr_pk16_fp6_f16 v[20:22], v[80:87], 0x99, 1.0
+v_cvt_scalef32_pk16_bf6_f16 v[24:26], v[80:87], 1.0
+v_cvt_scalef32_sr_pk16_bf6_f16 v[28:30], v[80:87], 0x99, 1.0
+checkpoint 807
+
+; cts_scale_pack_pk8_bf16
+clear_results
+v_cvt_scalef32_pk8_fp4_bf16 v16, v[88:91], 1.0
+v_cvt_scalef32_sr_pk8_fp4_bf16 v17, v[88:91], 0x55, 1.0
+v_cvt_scalef32_pk8_fp8_bf16 v[18:19], v[88:91], 1.0
+v_cvt_scalef32_sr_pk8_fp8_bf16 v[20:21], v[88:91], 0x1234abcd, 1.0
+v_cvt_scalef32_pk8_bf8_bf16 v[22:23], v[88:91], 1.0
+v_cvt_scalef32_sr_pk8_bf8_bf16 v[24:25], v[88:91], 0x1234abcd, 1.0
+checkpoint 808
+
+; cts_scale_pack_pk16_bf16
+clear_results
+v_cvt_scalef32_pk16_fp6_bf16 v[16:18], v[88:95], 1.0
+v_cvt_scalef32_sr_pk16_fp6_bf16 v[20:22], v[88:95], 0x99, 1.0
+v_cvt_scalef32_pk16_bf6_bf16 v[24:26], v[88:95], 1.0
+v_cvt_scalef32_sr_pk16_bf6_bf16 v[28:30], v[88:95], 0x99, 1.0
+checkpoint 809
+
+v_mov_b32 v64, 0x97e5c3a1
+s_mov_b32 s20, 0x7f7f7f7f
+s_wait_alu 0xfffe
+
+; cts_scale_unpack_fp4_f32
+clear_results
+v_cvt_scale_pk8_f32_fp4 v[16:23], v64, s20
+checkpoint 810
+
+; cts_scale_unpack_fp4_f16_bf16
+clear_results
+v_cvt_scale_pk8_f16_fp4 v[16:19], v64, s20
+v_cvt_scale_pk8_bf16_fp4 v[20:23], v64, s20
+checkpoint 811
+
+v_mov_b32 v64, 0xc03cb830
+v_mov_b32 v65, 0xb04cc844
+s_mov_b32 s20, 0x7f7f7f7f
+s_wait_alu 0xfffe
+
+; cts_scale_unpack_fp8_f32
+clear_results
+v_cvt_scale_pk8_f32_fp8 v[16:23], v[64:65], s20
+checkpoint 812
+
+; cts_scale_unpack_fp8_f16_bf16
+clear_results
+v_cvt_scale_pk8_f16_fp8 v[16:19], v[64:65], s20
+v_cvt_scale_pk8_bf16_fp8 v[20:23], v[64:65], s20
+checkpoint 813
+
+; cts_scale_unpack_fp8_double
+clear_results
+s_mov_b32 s20, 0x80808080
+s_wait_alu 0xfffe
+v_cvt_scale_pk8_f32_fp8 v[16:23], v[64:65], s20
+checkpoint 814
+
+v_mov_b32 v64, 0xc03ebc38
+v_mov_b32 v65, 0xb846c442
+s_mov_b32 s20, 0x7f7f7f7f
+s_wait_alu 0xfffe
+
+; cts_scale_unpack_bf8_f32
+clear_results
+v_cvt_scale_pk8_f32_bf8 v[16:23], v[64:65], s20
+checkpoint 815
+
+; cts_scale_unpack_bf8_f16_bf16
+clear_results
+v_cvt_scale_pk8_f16_bf8 v[16:19], v[64:65], s20
+v_cvt_scale_pk8_bf16_bf8 v[20:23], v[64:65], s20
+checkpoint 816
+
+v_mov_b32 v64, 0x14c0ca04
+v_mov_b32 v65, 0x840891ce
+v_mov_b32 v66, 0xc00f34b1
+s_mov_b32 s20, 0x7f7f7f7f
+s_wait_alu 0xfffe
+
+; cts_scale_unpack_fp6_f32
+clear_results
+v_cvt_scale_pk16_f32_fp6 v[16:31], v[64:66], s20
+checkpoint 817
+
+; cts_scale_unpack_fp6_f16_bf16
+clear_results
+v_cvt_scale_pk16_f16_fp6 v[16:23], v[64:66], s20
+v_cvt_scale_pk16_bf16_fp6 v[24:31], v[64:66], s20
+checkpoint 818
+
+v_mov_b32 v64, 0x12c0eb08
+v_mov_b32 v65, 0x440ca16d
+v_mov_b32 v66, 0xc00db2b9
+s_mov_b32 s20, 0x7f7f7f7f
+s_wait_alu 0xfffe
+
+; cts_scale_unpack_bf6_f32
+clear_results
+v_cvt_scale_pk16_f32_bf6 v[16:31], v[64:66], s20
+checkpoint 819
+
+; cts_scale_unpack_bf6_f16_bf16
+clear_results
+v_cvt_scale_pk16_f16_bf6 v[16:23], v[64:66], s20
+v_cvt_scale_pk16_bf16_bf6 v[24:31], v[64:66], s20
+checkpoint 820
+
+; Write four K-major 16x16 byte tiles per factor. TR8 supplies the
+; interleaved K fragments consumed by the dense IU8 matrix instruction.
+.macro gh_tr8_iu8_pack dst, base, factor, tile
+.set .Lelement\@, 0
+.rept 8
+.if .Lelement\@ % 4 == 0
+v_mov_b32 v[\dst+.Lelement\@/4], 0
+.endif
+v_add_nc_u32 v13, \factor*.Lelement\@+3*\tile, \base
+v_and_b32 v13, 15, v13
+v_sub_nc_u32 v13, v13, 7
+v_and_b32 v13, 255, v13
+v_lshl_or_b32 v[\dst+.Lelement\@/4], v13, 8*(.Lelement\@%4), v[\dst+.Lelement\@/4]
+.set .Lelement\@, .Lelement\@+1
+.endr
+.endm
+
+.macro gh_tr8_iu8_wmma signed
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltr8_wmma_done\@
+
+; At each address, K=(lane&7)+8*(lane>>4), dimension=8*((lane>>3)&1).
+v_lshrrev_b32 v8, 1, v3
+v_and_b32 v8, 8, v8
+v_and_b32 v7, 7, v3
+v_or_b32 v8, v8, v7
+v_and_b32 v7, 8, v3
+v_lshl_or_b32 v38, v8, 4, v7
+v_mad_u32_u24 v9, v8, 5, v7
+v_mad_u32_u24 v9, v7, 2, v9
+v_mad_u32_u24 v10, v8, 3, v7
+v_mad_u32_u24 v10, v7, 6, v10
+.irp tile,0,1,2,3
+gh_tr8_iu8_pack 64, v9, 3, \tile
+gh_tr8_iu8_pack 66, v10, 7, \tile
+global_store_b64 v38, v[64:65], s[14:15] offset:256*\tile
+global_store_b64 v38, v[66:67], s[14:15] offset:1024+256*\tile
+.endr
+s_wait_storecnt 0
+.irp tile,0,1,2,3
+global_load_tr8_b64 v[64+2*\tile:65+2*\tile], v38, s[14:15] offset:256*\tile
+global_load_tr8_b64 v[96+2*\tile:97+2*\tile], v38, s[14:15] offset:1024+256*\tile
+.endr
+s_wait_loadcnt 0
+.irp reg,0,1,2,3,4,5,6,7
+.if \signed
+.if (\reg % 2) == 0
+v_mov_b32 v[128+\reg], 0x7ffffffe
+.else
+v_mov_b32 v[128+\reg], 0x80000001
+.endif
+.else
+v_add_nc_u32 v[128+\reg], 17*\reg, v3
+.endif
+.endr
+.if \signed
+v_wmma_i32_16x16x64_iu8 v[16:23], v[64:71], v[96:103], v[128:135] neg_lo:[1,1,0] clamp
+.rept 8
+v_nop
+.endr
+.else
+v_wmma_i32_16x16x64_iu8 v[16:23], v[64:71], v[96:103], v[128:135]
+.rept 8
+v_nop
+.endr
+.endif
+.Ltr8_wmma_done\@:
+.endm
+
+gh_memory_region
+gh_tr8_iu8_wmma 0
+checkpoint 821
+gh_tr8_iu8_wmma 1
+checkpoint 822
+
+.include "packed_fp16.inc"
+gh_pkrtz_pair vcc_lo
+checkpoint 823
+
+.macro gh_sbuffer_data offset, salt
+v_lshlrev_b32 v38, 3, v3
+v_mad_u32_u24 v10, v38, 17, 1+29*\salt
+gh_transpose_pack 8, 8, 17, 0
+.if \salt == 11
+; Replace bytes 136 through 141 with the directed sign-extension inputs.
+v_cmp_eq_u32 vcc_lo, 17, v3
+v_mov_b32 v11, 0x8001fe81
+v_cndmask_b32 v64, v64, v11, vcc_lo
+v_and_b32 v11, 0xffff0000, v65
+v_or_b32 v11, 0xcafe, v11
+v_cndmask_b32 v65, v65, v11, vcc_lo
+.endif
+global_store_b64 v38, v[64:65], s[14:15] offset:\offset scope:SCOPE_SE
+.endm
+
+.macro gh_buffer_descriptor offset, records, stride=0, flags=0
+s_add_u32 s20, s14, \offset
+s_addc_u32 s21, s15, 0
+s_or_b32 s21, s21, (\records&127)<<25
+s_mov_b32 s22, \records>>7
+s_mov_b32 s23, (\stride<<12)|\flags
+s_wait_alu 0xfffe
+.endm
+
+.macro gh_sbuffer_result source, dest, count
+.set .Lword\@, 0
+.rept \count
+v_mov_b32 v[\dest+.Lword\@], s[\source+.Lword\@]
+.set .Lword\@, .Lword\@+1
+.endr
+.endm
+
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lsbuffer_widths_done
+gh_sbuffer_data 0, 11
+gh_sbuffer_data 256, 12
+gh_sbuffer_data 512, 13
+gh_sbuffer_data 768, 14
+s_wait_storecnt 0
+s_dcache_inv
+s_wait_kmcnt 0
+gh_buffer_descriptor 0, 160
+s_buffer_load_b32 s32, s[20:23], null offset:0 scope:SCOPE_SE
+s_buffer_load_b64 s[34:35], s[20:23], null offset:4 scope:SCOPE_SE
+s_buffer_load_b96 s[36:38], s[20:23], null offset:12 scope:SCOPE_SE
+s_buffer_load_b128 s[40:43], s[20:23], null offset:24 scope:SCOPE_SE
+s_buffer_load_i8 s44, s[20:23], null offset:136 scope:SCOPE_SE
+s_buffer_load_u8 s45, s[20:23], null offset:137 scope:SCOPE_SE
+s_buffer_load_i16 s46, s[20:23], null offset:138 scope:SCOPE_SE
+s_buffer_load_u16 s47, s[20:23], null offset:140 scope:SCOPE_SE
+s_wait_kmcnt 0
+gh_sbuffer_result 32, 16, 1
+gh_sbuffer_result 34, 17, 5
+gh_sbuffer_result 40, 22, 8
+.Lsbuffer_widths_done:
+checkpoint 824
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lsbuffer_offset_done
+s_buffer_load_b256 s[32:39], s[20:23], null offset:40 scope:SCOPE_SE
+s_wait_kmcnt 0
+gh_sbuffer_result 32, 16, 8
+gh_buffer_descriptor 256, 64
+s_mov_b32 s24, 20
+s_wait_alu 0xfffe
+s_buffer_load_b32 s40, s[20:23], s24 offset:12 scope:SCOPE_SE
+s_wait_kmcnt 0
+gh_sbuffer_result 40, 24, 1
+.Lsbuffer_offset_done:
+checkpoint 825
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lsbuffer_b512_done
+gh_buffer_descriptor 0, 160
+s_buffer_load_b512 s[32:47], s[20:23], null offset:72 scope:SCOPE_SE
+s_wait_kmcnt 0
+gh_sbuffer_result 32, 16, 16
+.Lsbuffer_b512_done:
+checkpoint 826
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lsbuffer_bounds_done
+gh_buffer_descriptor 512, 32
+s_buffer_load_b128 s[32:35], s[20:23], null offset:24 scope:SCOPE_SE
+s_wait_kmcnt 0
+gh_buffer_descriptor 512, 8, 4
+s_buffer_load_b128 s[36:39], s[20:23], null offset:24 scope:SCOPE_SE
+s_wait_kmcnt 0
+gh_buffer_descriptor 512, 8, 4, 0x3c000000
+s_buffer_load_b128 s[40:43], s[20:23], null offset:24 scope:SCOPE_SE
+s_wait_kmcnt 0
+gh_buffer_descriptor 771, 29
+s_buffer_load_u8 s44, s[20:23], null offset:5 scope:SCOPE_SE
+s_buffer_load_u16 s45, s[20:23], null offset:3 scope:SCOPE_SE
+s_buffer_load_b32 s46, s[20:23], null offset:7 scope:SCOPE_SE
+s_wait_kmcnt 0
+gh_sbuffer_result 32, 16, 15
+.Lsbuffer_bounds_done:
+checkpoint 827
+
+.macro gh_scratch_readback base
+clear_results
+.set .Lword\@, 0
+.rept 16
+scratch_load_u8 v40, off, off offset:\base+4*.Lword\@
+scratch_load_u8 v41, off, off offset:\base+4*.Lword\@+1
+scratch_load_u8 v42, off, off offset:\base+4*.Lword\@+2
+scratch_load_u8 v43, off, off offset:\base+4*.Lword\@+3
+s_wait_loadcnt 0
+v_lshl_or_b32 v40, v41, 8, v40
+v_lshl_or_b32 v40, v42, 16, v40
+v_lshl_or_b32 v[16+.Lword\@], v43, 24, v40
+.set .Lword\@, .Lword\@+1
+.endr
+.endm
+
+v_mov_b32 v38, 96
+v_mov_b32 v39, 0xd7
+v_mul_lo_u32 v10, 0x00010101, v3
+v_xor_b32 v10, 0x41000000, v10
+.set .Lslot, 0
+.rept 8
+v_xor_b32 v[81+.Lslot], .Lslot*0x0103070b, v10
+.set .Lslot, .Lslot+1
+.endr
+
+; Seed the full private region with byte stores, then observe the
+; memory image independently of the scratch widths under test.
+.set .Lbyte, 0
+.rept 192
+scratch_store_b8 off, v39, off offset:.Lbyte
+.set .Lbyte, .Lbyte+1
+.endr
+s_wait_storecnt 0
+scratch_store_b32 off, v81, off offset:8
+scratch_store_b64 off, v[82:83], off offset:40
+scratch_store_b128 off, v[84:87], off offset:72
+scratch_store_b32 v38, v88, off offset:61
+s_wait_storecnt 0
+
+gh_scratch_readback 0
+checkpoint 828
+gh_scratch_readback 64
+checkpoint 829
+gh_scratch_readback 128
+checkpoint 830
+
+; Change every payload and seed it one byte at a time before the loads.
+.macro gh_scratch_seed_word source, offset
+v_not_b32 v40, \source
+.set .Lbyte\@, 0
+.rept 4
+scratch_store_b8 off, v40, off offset:\offset+.Lbyte\@
+v_lshrrev_b32 v40, 8, v40
+.set .Lbyte\@, .Lbyte\@+1
+.endr
+.endm
+
+gh_scratch_seed_word v81, 8
+gh_scratch_seed_word v82, 40
+gh_scratch_seed_word v83, 44
+gh_scratch_seed_word v84, 72
+gh_scratch_seed_word v85, 76
+gh_scratch_seed_word v86, 80
+gh_scratch_seed_word v87, 84
+gh_scratch_seed_word v88, 157
+s_wait_storecnt 0
+clear_results
+scratch_load_b32 v16, off, off offset:8
+scratch_load_b64 v[18:19], off, off offset:40
+scratch_load_b128 v[20:23], off, off offset:72
+scratch_load_b32 v24, v38, off offset:61
+s_wait_loadcnt 0
+.irp reg,17,18,19,20,21,22,23
+v_mov_b32 v\reg, v[\reg+1]
+.endr
+v_mov_b32 v24, 0
+checkpoint 831
+
+.macro gh_lds_readback base
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Llds_readback_done\@
+.set .Lword\@, 0
+.rept 16
+ds_load_u8 v40, v38 offset:\base+4*.Lword\@
+ds_load_u8 v41, v38 offset:\base+4*.Lword\@+1
+ds_load_u8 v42, v38 offset:\base+4*.Lword\@+2
+ds_load_u8 v43, v38 offset:\base+4*.Lword\@+3
+s_wait_dscnt 0
+v_lshl_or_b32 v40, v41, 8, v40
+v_lshl_or_b32 v40, v42, 16, v40
+v_lshl_or_b32 v[16+.Lword\@], v43, 24, v40
+.set .Lword\@, .Lword\@+1
+.endr
+.Llds_readback_done\@:
+.endm
+
+gh_memory_region
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Llds_store_done
+v_lshlrev_b32 v38, 8, v3
+.irp reg,40,41,42,43
+v_mov_b32 v\reg, 0xd7d7d7d7
+.endr
+.set .Lbyte, 0
+.rept 16
+ds_store_b128 v38, v[40:43] offset:.Lbyte
+.set .Lbyte, .Lbyte+16
+.endr
+s_wait_dscnt 0
+
+v_mad_u32_u24 v79, v3, 29, 1
+v_add_nc_u32 v80, 0x1200, v3
+v_cmp_eq_u32 vcc_lo, 0, v3
+v_mov_b32 v11, 0x8001
+v_cndmask_b32 v79, v79, 0x81, vcc_lo
+v_cndmask_b32 v80, v80, v11, vcc_lo
+v_mul_lo_u32 v10, 0x00010101, v3
+v_xor_b32 v10, 0x41000000, v10
+.set .Lslot, 0
+.irp reg,81,82,83,84,85,86,88,89,90,91
+v_xor_b32 v\reg, .Lslot*0x0103070b, v10
+.set .Lslot, .Lslot+1
+.endr
+ds_store_b8 v38, v79 offset:8
+ds_store_b16 v38, v80 offset:40
+ds_store_b32 v38, v81 offset:72
+ds_store_b64 v38, v[82:83] offset:104
+ds_store_b96 v38, v[84:86] offset:136
+ds_store_b128 v38, v[88:91] offset:168
+s_wait_dscnt 0
+.Llds_store_done:
+
+gh_lds_readback 0
+checkpoint 832
+gh_lds_readback 64
+checkpoint 833
+gh_lds_readback 128
+checkpoint 834
+
+; The load addresses refer to a separate region initialized by byte stores.
+.macro gh_lds_seed source, offset, count
+v_mov_b32 v40, \source
+.set .Lbyte\@, 0
+.rept \count
+ds_store_b8 v38, v40 offset:192+\offset+.Lbyte\@
+v_lshrrev_b32 v40, 8, v40
+.set .Lbyte\@, .Lbyte\@+1
+.endr
+.endm
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Llds_load_done
+gh_lds_seed v79, 0, 1
+gh_lds_seed v80, 2, 2
+gh_lds_seed v81, 4, 4
+gh_lds_seed v82, 8, 4
+gh_lds_seed v83, 12, 4
+gh_lds_seed v84, 16, 4
+gh_lds_seed v85, 20, 4
+gh_lds_seed v86, 24, 4
+gh_lds_seed v88, 32, 4
+gh_lds_seed v89, 36, 4
+gh_lds_seed v90, 40, 4
+gh_lds_seed v91, 44, 4
+s_wait_dscnt 0
+ds_load_u8 v16, v38 offset:192
+ds_load_i8 v17, v38 offset:192
+ds_load_u16 v18, v38 offset:194
+ds_load_i16 v19, v38 offset:194
+ds_load_b32 v20, v38 offset:196
+ds_load_b64 v[40:41], v38 offset:200
+ds_load_b96 v[42:44], v38 offset:208
+ds_load_b128 v[48:51], v38 offset:224
+s_wait_dscnt 0
+.set .Lresult, 21
+.irp reg,40,41,42,43,44,48,49,50,51
+v_mov_b32 v[.Lresult], v\reg
+.set .Lresult, .Lresult+1
+.endr
+.Llds_load_done:
+checkpoint 835
+
+.macro gh_flat_aperture_setup
+clear_results
+; Distinct global and LDS addresses across both waves, plus per-lane scratch.
+v_lshlrev_b32 v38, 3, v0
+v_mov_b32 v39, 0
+v_add_nc_u64 v[32:33], s[14:15], v[38:39]
+s_mov_b64 s[18:19], src_shared_base
+v_mov_b32 v34, v38
+v_mov_b32 v35, s19
+v_mov_b32 v36, 0
+v_lshlrev_b32 v37, 20, v3
+v_add_nc_u64 v[36:37], src_flat_scratch_base_lo, v[36:37]
+
+v_mul_lo_u32 v10, 0x00010101, v3
+v_xor_b32 v10, 0x41000000, v10
+.set .Lslot\@, 0
+.irp reg,80,82,84,85,86,87
+v_xor_b32 v\reg, .Lslot\@*0x0103070b, v10
+.set .Lslot\@, .Lslot\@+1
+.endr
+.irp reg,81,83,89
+v_mov_b32 v\reg, 0xa5c39e71
+.endr
+v_mov_b32 v88, v84
+global_store_b64 v38, v[80:81], s[14:15]
+ds_store_b64 v38, v[82:83]
+scratch_store_b64 off, v[88:89], off
+s_wait_storecnt 0
+s_wait_dscnt 0
+.endm
+
+.macro gh_flat_aperture_readback
+global_load_b64 v[40:41], v38, s[14:15]
+ds_load_b64 v[42:43], v38
+scratch_load_b64 v[44:45], off, off
+s_wait_loadcnt 0
+s_wait_dscnt 0
+v_mov_b32 v19, v40
+v_mov_b32 v20, v42
+v_mov_b32 v21, v44
+v_mov_b32 v22, v41
+v_mov_b32 v23, v43
+v_mov_b32 v24, v45
+.endm
+
+gh_memory_region
+gh_flat_aperture_setup
+flat_load_b32 v16, v[32:33]
+flat_load_b32 v17, v[34:35]
+flat_load_b32 v18, v[36:37]
+s_wait_loadcnt 0
+s_wait_dscnt 0
+flat_store_b32 v[32:33], v85
+flat_store_b32 v[34:35], v86
+flat_store_b32 v[36:37], v87
+s_wait_storecnt 0
+s_wait_dscnt 0
+gh_flat_aperture_readback
+checkpoint 836
+
+gh_flat_aperture_setup
+; Select the address and payload by lane modulo three within one FLAT issue.
+; For lane IDs 0 through 31, (43*lane)>>7 is floor(lane/3).
+v_mul_u32_u24 v8, 43, v3
+v_lshrrev_b32 v8, 7, v8
+v_mul_u32_u24 v8, 3, v8
+v_sub_nc_u32 v8, v3, v8
+v_cmp_eq_u32 vcc_lo, 1, v8
+v_cndmask_b32 v50, v32, v34, vcc_lo
+v_cndmask_b32 v51, v33, v35, vcc_lo
+v_cndmask_b32 v52, v85, v86, vcc_lo
+v_cmp_eq_u32 vcc_lo, 2, v8
+v_cndmask_b32 v50, v50, v36, vcc_lo
+v_cndmask_b32 v51, v51, v37, vcc_lo
+v_cndmask_b32 v52, v52, v87, vcc_lo
+flat_load_b32 v16, v[50:51]
+s_wait_loadcnt 0
+s_wait_dscnt 0
+flat_store_b32 v[50:51], v52
+s_wait_storecnt 0
+s_wait_dscnt 0
+gh_flat_aperture_readback
+checkpoint 837
+
+; Reuse the 4 KiB workspace for each sixteen-lane half. The inputs occupy
+; 1 KiB and the store region occupies 16*160 bytes. Preserve both halves'
+; readback in registers before publishing the checkpoints.
+.macro gh_global_flat_half half, active
+set_exec \half
+v_and_b32 v8, 15, v3
+v_lshlrev_b32 v38, 6, v8
+v_mov_b32 v39, 0
+v_add_nc_u64 v[40:41], s[14:15], v[38:39]
+v_mul_u32_u24 v42, 160, v8
+v_add_nc_u32 v42, 1024, v42
+v_mov_b32 v43, 0
+v_add_nc_u64 v[44:45], s[14:15], v[42:43]
+
+v_mad_u32_u24 v9, v3, 29, 1
+.set .Lbyte\@, 0
+.rept 16
+v_add_nc_u32 v10, .Lbyte\@*17, v9
+gh_transpose_pack 8, 4, 17, 0
+global_store_b32 v38, v64, s[14:15] offset:.Lbyte\@
+.set .Lbyte\@, .Lbyte\@+4
+.endr
+.irp reg,64,65,66,67
+v_mov_b32 v\reg, 0xd7d7d7d7
+.endr
+.set .Lbyte\@, 0
+.rept 10
+global_store_b128 v42, v[64:67], s[14:15] offset:.Lbyte\@
+.set .Lbyte\@, .Lbyte\@+16
+.endr
+s_wait_storecnt 0
+
+set_exec \active
+global_load_b32 v46, v[40:41], off offset:0
+global_load_b64 v[48:49], v[40:41], off offset:4
+global_load_b96 v[52:54], v[40:41], off offset:12
+global_load_b128 v[56:59], v[40:41], off offset:24
+flat_load_b32 v47, v[40:41] offset:40
+s_wait_loadcnt 0
+s_wait_dscnt 0
+.set .Lresult\@, 16
+.irp reg,46,48,49,52,53,54,56,57,58,59,47
+v_mov_b32 v[.Lresult\@], v\reg
+.set .Lresult\@, .Lresult\@+1
+.endr
+global_store_b32 v[44:45], v46, off offset:8
+global_store_b64 v[44:45], v[48:49], off offset:40
+global_store_b96 v[44:45], v[52:54], off offset:72
+global_store_b128 v[44:45], v[56:59], off offset:104
+flat_store_b32 v[44:45], v47 offset:136
+s_wait_storecnt 0
+s_wait_dscnt 0
+
+set_exec \half
+.set .Lword\@, 0
+.rept 40
+global_load_b32 v[80+.Lword\@], v42, s[14:15] offset:4*.Lword\@
+.set .Lword\@, .Lword\@+1
+.if .Lword\@ % 16 == 0
+s_wait_loadcnt 0
+.endif
+.endr
+s_wait_loadcnt 0
+set_exec -1
+.endm
+
+.macro gh_workspace_readback start, count
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lglobal_flat_readback_done\@
+.set .Lword\@, 0
+.rept \count
+v_mov_b32 v[16+.Lword\@], v[80+\start+.Lword\@]
+.set .Lword\@, .Lword\@+1
+.endr
+.Lglobal_flat_readback_done\@:
+.endm
+
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lglobal_flat_done
+gh_global_flat_half 0x0000ffff, 0x00005555
+gh_global_flat_half 0xffff0000, 0x55550000
+.Lglobal_flat_done:
+checkpoint 838
+gh_workspace_readback 0, 16
+checkpoint 839
+gh_workspace_readback 16, 16
+checkpoint 840
+gh_workspace_readback 32, 8
+checkpoint 841
+
+.macro gh_buffer_mode_trial encoding, multiplier, swizzle=0
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lbuffer_mode_done\@
+v_lshlrev_b32 v38, 2, v3
+.set .Lword\@, 0
+.rept 32
+v_add_nc_u32 v40, .Lword\@, v3
+v_xor_b32 v40, 0x31000000+(\swizzle<<24), v40
+global_store_b32 v38, v40, s[14:15] offset:4*.Lword\@
+.set .Lword\@, .Lword\@+32
+.endr
+s_wait_storecnt 0
+
+.if \swizzle
+gh_buffer_descriptor 0, 1, 16, (1<<26)|(1<<28)
+s_mov_b32 s24, 12
+v_and_b32 v40, 1, v3
+v_lshl_or_b32 v40, v40, 5, v3
+v_and_b32 v41, 3, v3
+v_lshlrev_b32 v41, 3, v41
+buffer_load_b32 v16, v[40:41], s[20:23], s24 idxen offen offset:4
+.else
+gh_buffer_descriptor 0, 4096, 4, (\encoding<<26)
+buffer_load_b32 v16, v3, s[20:23], null idxen offset:4
+.endif
+s_wait_loadcnt 0
+
+; Reuse the input storage only after the independent load has completed.
+v_lshlrev_b32 v39, 4, v3
+.irp reg,64,65,66,67
+v_mov_b32 v\reg, 0xd7d7d7d7
+.endr
+.set .Lbyte\@, 0
+.rept 8
+global_store_b128 v39, v[64:67], s[14:15] offset:.Lbyte\@
+.set .Lbyte\@, .Lbyte\@+512
+.endr
+s_wait_storecnt 0
+
+v_mul_lo_u32 v8, 0x00010101, v3
+.if \swizzle
+v_xor_b32 v8, 0x41000000^(21*0x0103070b), v8
+buffer_store_b32 v8, v[40:41], s[20:23], s24 idxen offen offset:4
+; Compute the byte offset independently of the descriptor.
+v_and_b32 v42, 1, v3
+v_lshlrev_b32 v42, 11, v42
+v_and_b32 v43, 2, v3
+v_lshl_or_b32 v42, v43, 8, v42
+v_add_nc_u32 v42, 512, v42
+v_lshl_or_b32 v42, v3, 4, v42
+v_and_b32 v43, 1, v3
+v_lshl_or_b32 v42, v43, 3, v42
+.else
+v_xor_b32 v8, 0x41000000^(\encoding*0x0103070b), v8
+buffer_store_b32 v8, v3, s[20:23], null idxen offset:8
+v_mad_u32_u24 v42, v3, 4*\multiplier, 8
+.endif
+s_wait_storecnt 0
+global_load_b32 v17, v42, s[14:15]
+s_wait_loadcnt 0
+
+; Fold every output word, including untouched bytes, in address order.
+v_mov_b32 v18, 0x811c9dc5
+v_mov_b32 v43, 0x01000193
+.set .Lbyte\@, 0
+.rept 32
+global_load_b32 v44, v38, s[14:15] offset:.Lbyte\@
+s_wait_loadcnt 0
+v_xor_b32 v18, v18, v44
+v_mul_lo_u32 v18, v43, v18
+.set .Lbyte\@, .Lbyte\@+128
+.endr
+.Lbuffer_mode_done\@:
+.endm
+
+gh_memory_region
+gh_buffer_mode_trial 0, 1
+checkpoint 842
+gh_buffer_mode_trial 1, 4
+checkpoint 843
+gh_buffer_mode_trial 2, 8
+checkpoint 844
+gh_buffer_mode_trial 3, 32
+checkpoint 845
+gh_buffer_mode_trial 1, 4, 1
+checkpoint 846
+
+.macro gh_buffer_widths_half mask
+set_exec \mask
+v_and_b32 v8, 15, v3
+v_lshlrev_b32 v38, 6, v8
+v_mad_u32_u24 v9, v3, 29, 1
+v_cmp_eq_u32 vcc_lo, 0, v3
+.set .Lbyte\@, 0
+.rept 16
+v_add_nc_u32 v10, .Lbyte\@*17, v9
+gh_transpose_pack 8, 4, 17, 0
+.if .Lbyte\@ == 0
+v_mov_b32 v11, 0x34238101
+v_cndmask_b32 v64, v64, v11, vcc_lo
+.elseif .Lbyte\@ == 4
+v_mov_b32 v11, 0x78678001
+v_cndmask_b32 v64, v64, v11, vcc_lo
+.endif
+global_store_b32 v38, v64, s[14:15] offset:.Lbyte\@
+.set .Lbyte\@, .Lbyte\@+4
+.endr
+s_wait_storecnt 0
+
+gh_buffer_descriptor 0, 1024
+buffer_load_u8 v40, v38, s[20:23], null offen offset:0
+buffer_load_i8 v41, v38, s[20:23], null offen offset:1
+buffer_load_u16 v42, v38, s[20:23], null offen offset:2
+buffer_load_i16 v43, v38, s[20:23], null offen offset:4
+buffer_load_b32 v44, v38, s[20:23], null offen offset:8
+buffer_load_b64 v[46:47], v38, s[20:23], null offen offset:12
+buffer_load_b96 v[48:50], v38, s[20:23], null offen offset:20
+buffer_load_b128 v[52:55], v38, s[20:23], null offen offset:32
+s_wait_loadcnt 0
+.set .Lresult\@, 16
+.irp reg,40,41,42,43,44,46,47,48,49,50,52,53,54,55
+v_mov_b32 v[.Lresult\@], v\reg
+.set .Lresult\@, .Lresult\@+1
+.endr
+
+; Leave both halves' load results in registers while reusing workspace.
+v_lshlrev_b32 v38, 8, v8
+.irp reg,64,65,66,67
+v_mov_b32 v\reg, 0xd7d7d7d7
+.endr
+.set .Lbyte\@, 0
+.rept 16
+global_store_b128 v38, v[64:67], s[14:15] offset:.Lbyte\@
+.set .Lbyte\@, .Lbyte\@+16
+.endr
+s_wait_storecnt 0
+gh_buffer_descriptor 0, 4096
+buffer_store_b8 v40, v38, s[20:23], null offen offset:8
+buffer_store_b16 v42, v38, s[20:23], null offen offset:40
+buffer_store_b32 v44, v38, s[20:23], null offen offset:72
+buffer_store_b64 v[46:47], v38, s[20:23], null offen offset:104
+buffer_store_b96 v[48:50], v38, s[20:23], null offen offset:136
+buffer_store_b128 v[52:55], v38, s[20:23], null offen offset:168
+buffer_store_b8 v41, v38, s[20:23], null offen offset:200
+buffer_store_b16 v43, v38, s[20:23], null offen offset:232
+s_wait_storecnt 0
+.set .Lword\@, 0
+.rept 64
+global_load_b32 v[80+.Lword\@], v38, s[14:15] offset:4*.Lword\@
+.set .Lword\@, .Lword\@+1
+.if .Lword\@ % 16 == 0
+s_wait_loadcnt 0
+.endif
+.endr
+set_exec -1
+.endm
+
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lbuffer_widths_done
+gh_buffer_widths_half 0x0000ffff
+gh_buffer_widths_half 0xffff0000
+.Lbuffer_widths_done:
+checkpoint 847
+gh_workspace_readback 0, 16
+checkpoint 848
+gh_workspace_readback 16, 16
+checkpoint 849
+gh_workspace_readback 32, 16
+checkpoint 850
+gh_workspace_readback 48, 16
+checkpoint 851
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Lbuffer_oob_done
+; gfx1250 returns one DWORD for this B128 load with eight bytes remaining.
+set_exec 0x0000ffff
+v_lshlrev_b32 v38, 2, v3
+v_mad_u32_u24 v10, v38, 17, 204
+gh_transpose_pack 8, 4, 17, 0
+global_store_b32 v38, v64, s[14:15]
+s_wait_storecnt 0
+set_exec -1
+gh_buffer_descriptor 0, 64
+v_mov_b32 v38, 56
+buffer_load_b128 v[16:19], v38, s[20:23], null offen
+s_wait_loadcnt 0
+.Lbuffer_oob_done:
+checkpoint 852
+
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Latomic_returns_done
+set_exec 1
+v_mov_b32 v38, 0
+v_mov_b32 v39, 0
+v_mov_b32 v32, s14
+v_mov_b32 v33, s15
+v_mov_b32 v40, 0x12345678
+v_mov_b32 v41, 0x80000000
+v_mov_b32 v42, 1.0
+v_mov_b32 v43, 0
+v_mov_b32 v44, 0x7f800000
+v_mov_b32 v45, 0
+global_store_b128 v38, v[40:43], s[14:15]
+global_store_b64 v38, v[44:45], s[14:15] offset:16
+s_wait_storecnt 0
+v_mov_b32 v40, 1
+global_atomic_add_u32 v16, v[32:33], v40, off th:TH_ATOMIC_RETURN
+s_wait_loadcnt 0
+v_mov_b32 v40, 0x76543210
+v_mov_b32 v41, 0x12345679
+global_atomic_cmpswap_b32 v17, v[32:33], v[40:41], off th:TH_ATOMIC_RETURN
+s_wait_loadcnt 0
+v_mov_b32 v40, 0x80000000
+v_mov_b32 v41, 0x7fc12345
+v_mov_b32 v42, 0xff800000
+v_mov_b32 v43, 1
+global_atomic_add_f32 v18, v[32:33], v40, off offset:4 th:TH_ATOMIC_RETURN
+global_atomic_min_num_f32 v19, v[32:33], v41, off offset:8 th:TH_ATOMIC_RETURN
+global_atomic_max_num_f32 v20, v[32:33], v40, off offset:12 th:TH_ATOMIC_RETURN
+global_atomic_add_f32 v21, v[32:33], v42, off offset:16 th:TH_ATOMIC_RETURN
+global_atomic_max_num_f32 v22, v[32:33], v43, off offset:20 th:TH_ATOMIC_RETURN
+s_wait_loadcnt 0
+s_wait_storecnt 0
+global_load_b128 v[40:43], v38, s[14:15]
+global_load_b64 v[44:45], v38, s[14:15] offset:16
+s_wait_loadcnt 0
+.set .Lresult, 23
+.irp reg,40,41,42,43,44,45
+v_mov_b32 v[.Lresult], v\reg
+.set .Lresult, .Lresult+1
+.endr
+set_exec -1
+.Latomic_returns_done:
+checkpoint 853
+
+; Thirty-two returned values cover the full bitmap iff the result is the
+; original permutation 100..131. This avoids making lane order observable.
+.macro gh_atomic_old_value_bitmap dest, old
+v_sub_nc_u32 v4, \old, 100
+v_lshlrev_b32 v5, v4, 1
+v_cmp_le_u32 vcc_lo, v4, 31
+v_cndmask_b32 \dest, 0, v5, vcc_lo
+.irp distance,1,2,4,8,16
+v_xor_b32 v6, \distance, v3
+v_lshlrev_b32 v6, 2, v6
+ds_bpermute_b32 v5, v6, \dest
+s_wait_dscnt 0
+v_or_b32 \dest, \dest, v5
+.endr
+.endm
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Latomic_contended_done
+v_mov_b32 v38, 0
+v_mov_b32 v32, s14
+v_mov_b32 v33, s15
+v_mov_b32 v40, 100
+set_exec 1
+global_store_b32 v38, v40, s[14:15]
+ds_store_b32 v38, v40
+s_wait_storecnt 0
+s_wait_dscnt 0
+set_exec -1
+v_mov_b32 v40, 1
+global_atomic_add_u32 v41, v[32:33], v40, off th:TH_ATOMIC_RETURN
+ds_add_rtn_u32 v42, v38, v40
+s_wait_loadcnt 0
+s_wait_storecnt 0
+s_wait_dscnt 0
+global_load_b32 v18, v38, s[14:15]
+ds_load_b32 v19, v38
+s_wait_loadcnt 0
+s_wait_dscnt 0
+gh_atomic_old_value_bitmap v16, v41
+gh_atomic_old_value_bitmap v17, v42
+.Latomic_contended_done:
+checkpoint 854
+
+.macro gh_tensor_address global_offset, lds_offset, flags=0
+s_mov_b32 s20, 1|\flags
+s_mov_b32 s21, \lds_offset
+s_add_u32 s22, s14, \global_offset
+s_addc_u32 s23, s15, 0
+s_or_b32 s23, s23, 0x80000000
+.endm
+
+.macro gh_tensor_dims size, x, y, tx, ty, tz, sy, sz=0, flags=0, barrier=0
+s_mov_b32 s24, (\size<<16)|\flags
+s_mov_b32 s25, (\x<<16)|(\barrier>>3)
+s_mov_b32 s26, \y<<16
+s_mov_b32 s27, \tx<<16
+s_mov_b32 s28, \ty|(\tz<<16)
+s_mov_b32 s29, \sy
+s_mov_b32 s30, \sz<<16
+s_mov_b32 s31, 0
+.endm
+
+.macro gh_tensor_higher z, w, sw, tw, sq, q, tq
+s_mov_b32 s32, \z
+s_mov_b32 s33, \w
+s_mov_b32 s34, \sw
+s_mov_b32 s35, \tw<<16
+s_mov_b32 s36, \sq
+s_mov_b32 s37, \q<<16
+s_mov_b32 s38, \tq<<16
+s_mov_b32 s39, 0
+.endm
+
+.macro gh_tensor_transfer op, extended=0
+s_wait_alu 0xfffe
+.if \extended
+\op s[20:23], s[24:31], s[32:35], s[36:39]
+.else
+\op s[20:23], s[24:31]
+.endif
+s_wait_tensorcnt 0
+.endm
+
+gh_memory_region
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltensor_dense_done
+; 2D byte and halfword tiles, 3D dwords, and 5D qwords.
+v_lshlrev_b32 v38, 2, v3
+v_add_nc_u32 v10, 16, v38
+gh_transpose_pack 8, 4, 1, 0
+global_store_b32 v38, v64, s[14:15] scope:SCOPE_SYS
+v_lshlrev_b32 v39, 1, v3
+v_add_nc_u32 v64, 0x4100, v3
+global_store_b16 v39, v64, s[14:15] offset:128 scope:SCOPE_SYS
+v_add_nc_u32 v64, 0x51000000, v3
+global_store_b32 v38, v64, s[14:15] offset:256 scope:SCOPE_SYS
+v_add_nc_u32 v64, 32, v64
+global_store_b32 v38, v64, s[14:15] offset:384 scope:SCOPE_SYS
+v_lshlrev_b32 v39, 3, v3
+v_mov_b32 v65, 0x52000000
+.irp start,0,32,64,96,128,160
+v_add_nc_u32 v64, \start, v3
+global_store_b64 v39, v[64:65], s[14:15] offset:512+8*\start scope:SCOPE_SYS
+.endr
+set_exec 0xff
+v_mov_b32 v64, 0xa5c39e71
+global_store_b32 v38, v64, s[14:15] offset:2048 scope:SCOPE_SYS
+set_exec 0x3f
+v_add_nc_u32 v64, 0x61000000, v3
+ds_store_b32 v38, v64 offset:384
+set_exec -1
+s_wait_storecnt 0
+s_wait_dscnt 0
+
+gh_tensor_address 0, 0
+gh_tensor_dims 0, 7, 4, 5, 3, 0, 11
+gh_tensor_transfer tensor_load_to_lds
+gh_tensor_address 128, 256
+gh_tensor_dims 1, 4, 2, 3, 2, 0, 6
+gh_tensor_transfer tensor_load_to_lds
+gh_tensor_address 256, 64
+gh_tensor_dims 2, 3, 3, 2, 2, 2, 5, 20
+gh_tensor_higher 2, 1, 0, 1, 0, 1, 1
+gh_tensor_transfer tensor_load_to_lds, 1
+gh_tensor_address 512, 128
+gh_tensor_dims 3, 2, 2, 2, 1, 2, 3, 9
+gh_tensor_higher 2, 2, 27, 1, 81, 2, 2
+gh_tensor_transfer tensor_load_to_lds, 1
+gh_tensor_address 2048, 384
+gh_tensor_dims 2, 3, 2, 3, 2, 0, 3
+gh_tensor_transfer tensor_store_from_lds
+
+set_exec 0x7fff
+ds_load_u8 v16, v3
+set_exec 0x3f
+v_lshlrev_b32 v39, 1, v3
+ds_load_u16 v17, v39 offset:256
+set_exec 0xff
+v_lshlrev_b32 v39, 3, v3
+ds_load_b32 v18, v38 offset:64
+ds_load_b64 v[20:21], v39 offset:128
+global_load_b32 v19, v38, s[14:15] offset:2048 scope:SCOPE_SYS
+s_wait_dscnt 0
+s_wait_loadcnt 0
+set_exec -1
+.Ltensor_dense_done:
+checkpoint 855
+
+.macro gh_tensor_seed_dwords address_space, offset, value, mask, varies=1
+set_exec \mask
+.if \varies
+v_add_nc_u32 v64, \value, v3
+.else
+v_mov_b32 v64, \value
+.endif
+.ifc \address_space,lds
+ds_store_b32 v38, v64 offset:\offset
+.else
+global_store_b32 v38, v64, s[14:15] offset:\offset scope:SCOPE_SYS
+.endif
+set_exec -1
+.endm
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltensor_edges_done
+gh_tensor_seed_dwords global, 0, 0x62000000, 0xff
+gh_tensor_seed_dwords global, 64, 0x63000000, 0xff
+gh_tensor_seed_dwords global, 128, 0xa5c39e71, 0x3ff, 0
+gh_tensor_seed_dwords global, 192, 0xa5c39e71, 0xfff, 0
+gh_tensor_seed_dwords lds, 0, 0xa5c39e71, 0x3ff, 0
+gh_tensor_seed_dwords lds, 64, 0xa5c39e71, 0xfff, 0
+gh_tensor_seed_dwords lds, 128, 0x66000000, 0xff
+gh_tensor_seed_dwords lds, 192, 0x67000000, 0xfff
+set_exec 1
+v_mov_b32 v64, 2
+v_mov_b32 v65, 2
+ds_store_b64 v38, v[64:65] offset:320
+set_exec -1
+s_wait_storecnt 0
+s_wait_dscnt 0
+
+gh_tensor_address 0, 0
+gh_tensor_dims 2, 8, 1, 8, 1, 0, 8, 0, (1<<20)|(1<<22)|(1<<25)
+gh_tensor_transfer tensor_load_to_lds
+gh_tensor_address 64, 64
+gh_tensor_dims 2, 3, 2, 4, 3, 0, 3, 0, (1<<18), 320
+gh_tensor_transfer tensor_load_to_lds
+gh_tensor_address 128, 128
+gh_tensor_dims 2, 8, 1, 8, 1, 0, 8, 0, (1<<20)|(1<<22)|(1<<25)
+gh_tensor_transfer tensor_store_from_lds
+gh_tensor_address 192, 192
+gh_tensor_dims 2, 3, 2, 4, 3, 0, 3
+gh_tensor_transfer tensor_store_from_lds
+s_wait_asynccnt 0
+
+set_exec 0x3ff
+ds_load_b32 v16, v38
+global_load_b32 v18, v38, s[14:15] offset:128 scope:SCOPE_SYS
+set_exec 0xfff
+ds_load_b32 v17, v38 offset:64
+global_load_b32 v19, v38, s[14:15] offset:192 scope:SCOPE_SYS
+set_exec 1
+ds_load_b64 v[20:21], v38 offset:320
+s_wait_dscnt 0
+s_wait_loadcnt 0
+set_exec -1
+.Ltensor_edges_done:
+checkpoint 856
+
+.macro gh_tensor_indices first, second, third
+s_mov_b32 s32, \first
+s_mov_b32 s33, \second
+s_mov_b32 s34, \third
+s_mov_b32 s35, 0
+s_mov_b64 s[36:37], 0
+s_mov_b64 s[38:39], 0
+.endm
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltensor_gather_done
+gh_tensor_seed_dwords global, 0, 0x64000000, 0xfff
+gh_tensor_seed_dwords global, 128, 0xa5c39e71, 0xfff, 0
+gh_tensor_seed_dwords global, 256, 0xa5c39e71, 0xfff, 0
+gh_tensor_seed_dwords lds, 128, 0x71000000, 0x3f
+gh_tensor_seed_dwords lds, 160, 0x72000000, 0x3f
+s_wait_storecnt 0
+s_wait_dscnt 0
+gh_tensor_dims 2, 2, 6, 2, 3, 0, 2
+gh_tensor_indices 0x40001, 5, 0
+gh_tensor_address 0, 0, (1<<31)
+gh_tensor_transfer tensor_load_to_lds, 1
+gh_tensor_address 128, 128, (1<<31)
+gh_tensor_transfer tensor_store_from_lds, 1
+gh_tensor_indices 0, 2, 5
+gh_tensor_address 0, 32, (3<<30)
+gh_tensor_transfer tensor_load_to_lds, 1
+gh_tensor_address 256, 160, (3<<30)
+gh_tensor_transfer tensor_store_from_lds, 1
+
+set_exec 0x3f
+ds_load_b32 v16, v38
+ds_load_b32 v17, v38 offset:32
+set_exec 0xfff
+global_load_b32 v18, v38, s[14:15] offset:128 scope:SCOPE_SYS
+global_load_b32 v19, v38, s[14:15] offset:256 scope:SCOPE_SYS
+s_wait_dscnt 0
+s_wait_loadcnt 0
+set_exec -1
+.Ltensor_gather_done:
+checkpoint 857
+
+clear_results
+s_cmp_eq_u32 s16, 0
+s_cbranch_scc0 .Ltensor_iterate_done
+gh_tensor_seed_dwords global, 0, 0x65000000, 0x3fff
+gh_tensor_seed_dwords lds, 0, 0xa5c39e71, 0xff, 0
+s_wait_storecnt 0
+s_wait_dscnt 0
+gh_tensor_address 0, 0
+gh_tensor_dims 2, 2, 3, 2, 2, 0, 4, 0, (1<<19)
+s_mov_b32 s32, 0
+s_mov_b32 s33, 4
+s_mov_b32 s34, 8
+s_mov_b32 s35, 1<<16
+s_mov_b64 s[36:37], 0
+s_mov_b64 s[38:39], 0
+gh_tensor_transfer tensor_load_to_lds, 1
+set_exec 0xff
+ds_load_b32 v16, v38
+s_wait_dscnt 0
+set_exec -1
+.Ltensor_iterate_done:
+checkpoint 858
+
+.include "shared_fp8.inc"
+gh_shared_fp8_inputs vcc_lo
+gh_shared_fp8_unpack vcc_lo, 0
+checkpoint 859
+gh_shared_fp8_pack 0
+checkpoint 860
+gh_shared_fp8_sr 0
+checkpoint 861
+
+.include "cross_lane.inc"
+gh_xlane_read_lanes 1250, 32, vcc_lo
+checkpoint 862
+gh_xlane_swizzle 1250
+checkpoint 863
+gh_xlane_quarters 1250, 32, vcc_lo
+checkpoint 864
+gh_xlane_permlane 1250, 32
+checkpoint 865
+
+; Keep every K block active with unit inputs and exactly representable scales.
+; The first scale word encodes A={0.5,1,2,4}, B={2,4,0.5,1}.
+.macro gh_scale_unit_inputs dst, width, fmt
+.set gh_scale_reg, 0
+.rept \width
+.ifc \fmt, FP6
+.if gh_scale_reg % 3 == 0
+v_mov_b32 v[\dst+gh_scale_reg], 0x08208208
+.elseif gh_scale_reg % 3 == 1
+v_mov_b32 v[\dst+gh_scale_reg], 0x82082082
+.else
+v_mov_b32 v[\dst+gh_scale_reg], 0x20820820
+.endif
+.else
+.ifc \fmt, FP4
+v_mov_b32 v[\dst+gh_scale_reg], 0x22222222
+.else
+.ifc \fmt, BF8
+v_mov_b32 v[\dst+gh_scale_reg], 0x3c3c3c3c
+.else
+v_mov_b32 v[\dst+gh_scale_reg], 0x38383838
+.endif
+.endif
+.endif
+.set gh_scale_reg, gh_scale_reg + 1
+.endr
+.endm
+
+.macro gh_scale_bytes afmt, bfmt
+.ifc \afmt, E4M3
+v_mov_b32 v148, 0x48403830
+v_mov_b32 v149, 0x38383838
+.else
+v_mov_b32 v148, 0x81807f7e
+v_mov_b32 v149, 0x7f7f7f7f
+.endif
+.ifc \bfmt, E4M3
+v_mov_b32 v150, 0x38304840
+v_mov_b32 v151, 0x40404040
+.else
+v_mov_b32 v150, 0x7f7e8180
+v_mov_b32 v151, 0x80808080
+.endif
+.endm
+
+.macro gh_scale_accumulator width
+.set gh_scale_reg, 0
+.rept \width
+v_mov_b32 v[128+gh_scale_reg], 0x3f000000
+.set gh_scale_reg, gh_scale_reg + 1
+.endr
+.endm
+
+.macro gh_mixed_scale_case block, afmt, awidth, bfmt, bwidth, ascale, bscale
+gh_scale_unit_inputs 64, \awidth, \afmt
+gh_scale_unit_inputs 96, \bwidth, \bfmt
+gh_scale_bytes \ascale, \bscale
+gh_scale_accumulator 8
+.if \block == 32
+v_wmma_scale_f32_16x16x128_f8f6f4 v[16:23], v[64:64+\awidth-1], v[96:96+\bwidth-1], v[128:135], v148, v150 matrix_a_fmt:MATRIX_FMT_\afmt matrix_b_fmt:MATRIX_FMT_\bfmt matrix_a_scale:MATRIX_SCALE_ROW1 matrix_b_scale:MATRIX_SCALE_ROW0 matrix_a_scale_fmt:MATRIX_SCALE_FMT_\ascale matrix_b_scale_fmt:MATRIX_SCALE_FMT_\bscale
+.rept 8
+v_nop
+.endr
+.else
+v_wmma_scale16_f32_16x16x128_f8f6f4 v[16:23], v[64:64+\awidth-1], v[96:96+\bwidth-1], v[128:135], v[148:149], v[150:151] matrix_a_fmt:MATRIX_FMT_\afmt matrix_b_fmt:MATRIX_FMT_\bfmt matrix_a_scale:MATRIX_SCALE_ROW1 matrix_b_scale:MATRIX_SCALE_ROW0 matrix_a_scale_fmt:MATRIX_SCALE_FMT_\ascale matrix_b_scale_fmt:MATRIX_SCALE_FMT_\bscale
+.rept 8
+v_nop
+.endr
+.endif
+.endm
+
+; The 16x16 forms write eight result VGPRs. Clear the rest of the checkpoint.
+.set gh_scale_reg, 24
+.rept 8
+v_mov_b32 v[gh_scale_reg], 0
+.set gh_scale_reg, gh_scale_reg + 1
+.endr
+gh_mixed_scale_case 32, FP6, 12, FP6, 12, E8, E8
+checkpoint 866
+gh_mixed_scale_case 32, FP4, 8, FP4, 8, E8, E8
+checkpoint 867
+gh_mixed_scale_case 32, FP6, 12, FP4, 8, E8, E8
+checkpoint 868
+gh_mixed_scale_case 32, FP6, 12, FP4, 8, E8, E4M3
+checkpoint 869
+gh_mixed_scale_case 32, FP4, 8, FP6, 12, E4M3, E8
+checkpoint 870
+gh_mixed_scale_case 32, FP8, 16, FP4, 8, E8, E8
+checkpoint 871
+gh_mixed_scale_case 32, FP8, 16, FP6, 12, E8, E8
+checkpoint 872
+gh_mixed_scale_case 32, BF8, 16, FP4, 8, E8, E8
+checkpoint 873
+gh_mixed_scale_case 32, FP4, 8, FP8, 16, E8, E8
+checkpoint 874
+gh_mixed_scale_case 32, FP8, 16, FP4, 8, E8, E4M3
+checkpoint 875
+gh_mixed_scale_case 32, FP4, 8, FP8, 16, E4M3, E8
+checkpoint 876
+gh_mixed_scale_case 16, FP6, 12, FP6, 12, E8, E8
+checkpoint 877
+gh_mixed_scale_case 16, FP4, 8, FP4, 8, E8, E8
+checkpoint 878
+gh_mixed_scale_case 16, FP6, 12, FP4, 8, E8, E8
+checkpoint 879
+gh_mixed_scale_case 16, FP8, 16, FP4, 8, E8, E8
+checkpoint 880
+gh_mixed_scale_case 16, FP8, 16, FP6, 12, E8, E8
+checkpoint 881
+gh_mixed_scale_case 16, FP4, 8, FP8, 16, E8, E8
+checkpoint 882
+
+; The f4-only 32x16 shape uses the same scale bytes and a wider accumulator.
+gh_scale_unit_inputs 64, 16, FP4
+gh_scale_unit_inputs 96, 8, FP4
+gh_scale_bytes E4M3, E4M3
+gh_scale_accumulator 16
+v_wmma_scale_f32_32x16x128_f4 v[16:31], v[64:79], v[96:103], v[128:143], v148, v150 matrix_a_scale_fmt:MATRIX_SCALE_FMT_E4M3 matrix_b_scale_fmt:MATRIX_SCALE_FMT_E4M3
+.rept 8
+v_nop
+.endr
+checkpoint 883
+gh_scale_accumulator 16
+v_wmma_scale16_f32_32x16x128_f4 v[16:31], v[64:79], v[96:103], v[128:143], v[148:149], v[150:151] matrix_a_scale_fmt:MATRIX_SCALE_FMT_E4M3 matrix_b_scale_fmt:MATRIX_SCALE_FMT_E4M3
+.rept 8
+v_nop
+.endr
+checkpoint 884
+
+.include "float_atomics.inc"
+; The tensor cases execute in wave 0. Wait for both waves before the F32
+; atomics at the start of this helper reuse the same workgroup workspace.
+s_wait_storecnt 0
+s_barrier_signal -1
+s_barrier_wait -1
+gh_float_atomics 1250, 32, ttmp9
+checkpoint 885
+
+; Exercise the wave32 compatibility instruction with distinct source and
+; destination registers and with both full and partial EXEC.
+clear_results
+v_or_b32 v8, 0x5a5a0000, v3
+v_or_b32 v16, 0xa5a50000, v3
+v_or_b32 v17, 0xc3c30000, v3
+v_permlane64_b32 v16, v8
+set_exec 0x80000001
+v_permlane64_b32 v17, v8
+set_exec -1
+checkpoint 886
+
+; Sparse IU8 fragment layout used by the hardware-reference kernels.
+; Each byte in A is 1 + row + compressed K, and B is 1 + column + K.
+; Lane halves alternate at 16 A bytes and 32 B bytes. Selector words
+; cover 16 groups per lane half independently of the A byte locations.
+clear_results
+v_and_b32 v4, 15, v3
+v_and_b32 v5, 16, v3
+v_add_nc_u32 v6, v4, v5
+v_add_nc_u32 v5, v6, v5
+v_mul_lo_u32 v6, 0x01010101, v6
+v_mul_lo_u32 v5, 0x01010101, v5
+.set gh_sparse_word, 0
+.rept 8
+.set gh_sparse_ck, 4 * gh_sparse_word + 16 * (gh_sparse_word / 4)
+v_add_nc_u32 v[64+gh_sparse_word], 0x04030201 + 0x01010101 * gh_sparse_ck, v6
+.set gh_sparse_word, gh_sparse_word + 1
+.endr
+.set gh_sparse_word, 0
+.rept 16
+.set gh_sparse_k, 4 * gh_sparse_word + 32 * (gh_sparse_word / 8)
+v_add_nc_u32 v[96+gh_sparse_word], 0x04030201 + 0x01010101 * gh_sparse_k, v5
+.set gh_sparse_word, gh_sparse_word + 1
+.endr
+v_cmp_ge_u32 vcc_lo, v3, 16
+v_mov_b32 v8, 0xe49d8ce4
+v_mov_b32 v9, 0x9d8ce49d
+v_cndmask_b32 v144, v8, v9, vcc_lo
+v_mov_b32 v8, 0x8ce49d8c
+v_mov_b32 v9, 0xe49d8ce4
+v_cndmask_b32 v145, v8, v9, vcc_lo
+.irp reg,16,17,18,19,20,21,22,23
+v_mov_b32 v\reg, 7
+.endr
+v_swmmac_i32_16x16x128_iu8 v[16:23], v[64:71], v[96:111], v[144:145]
+.rept 8
+v_nop
+.endr
+checkpoint 887
+
 .Lfinish:
 s_wait_storecnt 0
 s_endpgm
@@ -62404,8 +65067,8 @@ s_code_end
 .rodata
 .p2align 6
 .amdhsa_kernel guitar_hero_cdna5
-  .amdhsa_group_segment_fixed_size 4096
-  .amdhsa_private_segment_fixed_size 64
+  .amdhsa_group_segment_fixed_size 8192
+  .amdhsa_private_segment_fixed_size 192
   .amdhsa_kernarg_size 40
   .amdhsa_user_sgpr_count 2
   .amdhsa_user_sgpr_kernarg_segment_ptr 1
@@ -62429,8 +65092,8 @@ amdhsa.kernels:
     .symbol: guitar_hero_cdna5.kd
     .kernarg_segment_size: 40
     .kernarg_segment_align: 8
-    .group_segment_fixed_size: 4096
-    .private_segment_fixed_size: 64
+    .group_segment_fixed_size: 8192
+    .private_segment_fixed_size: 192
     .wavefront_size: 32
     .sgpr_count: 80
     .vgpr_count: 160

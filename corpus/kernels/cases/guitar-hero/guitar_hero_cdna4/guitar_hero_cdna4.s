@@ -4,6 +4,7 @@
 ; s4:5=group output, s6:7=optional raw checkpoint, s8=seed, s9=trace id.
 .amdgcn_target "amdgcn-amd-amdhsa--gfx950"
 .amdhsa_code_object_version 6
+.set GH_GFX9_ALU_HAZARDS, 1
 
 .text
 .protected guitar_hero_cdna4
@@ -1009,7 +1010,7 @@ s_load_dwordx2 s[8:9], s[0:1], 16
 s_load_dword s11, s[0:1], 24
 s_waitcnt 0
 ; Two user SGPRs place workgroup id X in s2; s68 preserves it.
-s_mul_i32 s12, s68, 619008
+s_mul_i32 s12, s68, 650240
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mov_b32 v64, 0x2c9277b5
@@ -65215,6 +65216,692 @@ s_nop 4
 v_mov_b32 v22, s26
 s_mov_b64 exec, -1
 checkpoint 1208
+
+.include "scalar_math.inc"
+
+; Checkpoint 1209: cts_math_f32
+clear_results
+gh_math_f32 vcc, 950
+checkpoint 1209
+
+; Checkpoint 1210: cts_math_f64
+clear_results
+gh_math_f64 vcc, 950
+checkpoint 1210
+
+; Checkpoint 1211: cts_math_f16
+clear_results
+gh_math_f16 vcc, 950
+checkpoint 1211
+
+; Checkpoint 1212: cts_ldexp_f32_f16
+clear_results
+gh_ldexp_f32_f16 vcc
+checkpoint 1212
+
+; Checkpoint 1213: cts_ldexp_f64
+clear_results
+gh_ldexp_f64 vcc
+checkpoint 1213
+
+clear_results
+gh_classify vcc, 950, 64
+checkpoint 1214
+
+clear_results
+gh_float_reduce vcc, 950, 64
+checkpoint 1215
+
+; FP4 field selection, packed destination preservation, and scale direction.
+clear_results
+v_and_b32 v10, 15, v3
+v_lshl_or_b32 v10, v10, 4, v10
+v_cvt_scalef32_pk_f32_fp4 v[16:17], v10, 1.0
+v_cvt_scalef32_pk_f16_fp4 v18, v10, 1.0
+v_mov_b32 v10, 2
+v_mov_b32 v8, 8.0
+v_cvt_scalef32_pk_f32_fp4 v[20:21], v10, 4.0
+v_cvt_scalef32_pk_fp4_f32 v22, v8, 0, 2.0
+checkpoint 1216
+
+clear_results
+v_mov_b32 v10, 0x07654321
+v_cvt_scalef32_pk_f32_fp4 v[16:17], v10, 1.0
+v_cvt_scalef32_pk_f32_fp4 v[18:19], v10, 1.0 op_sel:[1,0,0]
+v_cvt_scalef32_pk_f32_fp4 v[20:21], v10, 1.0 op_sel:[0,1,0]
+v_cvt_scalef32_pk_f32_fp4 v[22:23], v10, 1.0 op_sel:[1,1,0]
+v_mov_b32 v8, 4.0
+v_mov_b32 v9, 6.0
+v_mov_b32 v24, 0xa5a5a5a5
+v_mov_b32 v28, 0xabcdef12
+v_cvt_scalef32_pk_fp4_f32 v24, v8, v9, 1.0
+v_cvt_scalef32_pk_fp4_f32 v28, v8, v9, 1.0
+v_mov_b32 v25, 0xa5a5a5a5
+v_mov_b32 v29, 0xabcdef12
+v_cvt_scalef32_pk_fp4_f32 v25, v8, v9, 1.0 op_sel:[0,0,1,0]
+v_cvt_scalef32_pk_fp4_f32 v29, v8, v9, 1.0 op_sel:[0,0,1,0]
+v_mov_b32 v26, 0xa5a5a5a5
+v_mov_b32 v30, 0xabcdef12
+v_cvt_scalef32_pk_fp4_f32 v26, v8, v9, 1.0 op_sel:[0,0,0,1]
+v_cvt_scalef32_pk_fp4_f32 v30, v8, v9, 1.0 op_sel:[0,0,0,1]
+v_mov_b32 v27, 0xa5a5a5a5
+v_mov_b32 v31, 0xabcdef12
+v_cvt_scalef32_pk_fp4_f32 v27, v8, v9, 1.0 op_sel:[0,0,1,1]
+v_cvt_scalef32_pk_fp4_f32 v31, v8, v9, 1.0 op_sel:[0,0,1,1]
+checkpoint 1217
+
+clear_results
+; All pairs of nonnegative FP4 values, one pair per lane.
+v_bfe_u32 v10, v3, 3, 3
+v_and_b32 v11, 7, v3
+v_lshl_or_b32 v10, v11, 4, v10
+v_cvt_scalef32_pk_f32_fp4 v[8:9], v10, 1.0
+v_mov_b32 v16, 0xa5a5a5a5
+v_cvt_scalef32_pk_fp4_f32 v16, v8, v9, 1.0
+s_mov_b32 s21, 0xdeadbeef
+v_cvt_scalef32_sr_pk_fp4_f32 v17, v[8:9], s21, 1.0
+checkpoint 1218
+
+; Visit all 64 FP6 and BF6 codes. Alternate the two 32-element blocks per lane.
+v_and_b32 v8, 1, v3
+v_cmp_eq_u32 vcc, 1, v8
+v_mov_b32 v8, 0x440c2040
+v_mov_b32 v9, 0x648e2860
+v_cndmask_b32 v80, v8, v9, vcc
+v_mov_b32 v8, 0xa2481c61
+v_mov_b32 v9, 0xaa689e69
+v_cndmask_b32 v81, v8, v9, vcc
+v_mov_b32 v8, 0x3ce34c2c
+v_mov_b32 v9, 0xbeeb6cae
+v_cndmask_b32 v82, v8, v9, vcc
+v_mov_b32 v8, 0x544d2450
+v_mov_b32 v9, 0x74cf2c70
+v_cndmask_b32 v83, v8, v9, vcc
+v_mov_b32 v8, 0xa6585d65
+v_mov_b32 v9, 0xae78df6d
+v_cndmask_b32 v84, v8, v9, vcc
+v_mov_b32 v8, 0x7de75c6d
+v_mov_b32 v9, 0xffef7cef
+v_cndmask_b32 v85, v8, v9, vcc
+s_mov_b32 s21, 0x3f800000
+v_cvt_scalef32_pk32_f32_fp6 v[96:127], v[80:85], s21
+.set .Lcts_reg, 96
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1219
+
+.set .Lcts_reg, 112
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1220
+
+v_cvt_scalef32_pk32_f32_bf6 v[96:127], v[80:85], s21
+.set .Lcts_reg, 96
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1221
+
+.set .Lcts_reg, 112
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1222
+
+v_mov_b32 v64, 0x00000000
+v_mov_b32 v65, 0x3e000000
+v_mov_b32 v66, 0x3e800000
+v_mov_b32 v67, 0x3ec00000
+v_mov_b32 v68, 0x3f000000
+v_mov_b32 v69, 0x3f200000
+v_mov_b32 v70, 0x3f400000
+v_mov_b32 v71, 0x3f600000
+v_mov_b32 v72, 0x3f800000
+v_mov_b32 v73, 0x3f900000
+v_mov_b32 v74, 0x3fa00000
+v_mov_b32 v75, 0x3fb00000
+v_mov_b32 v76, 0x3fc00000
+v_mov_b32 v77, 0x3fd00000
+v_mov_b32 v78, 0x3fe00000
+v_mov_b32 v79, 0x3ff00000
+v_mov_b32 v80, 0x40000000
+v_mov_b32 v81, 0x40100000
+v_mov_b32 v82, 0x40200000
+v_mov_b32 v83, 0x40300000
+v_mov_b32 v84, 0x40400000
+v_mov_b32 v85, 0x40500000
+v_mov_b32 v86, 0x40600000
+v_mov_b32 v87, 0x40700000
+v_mov_b32 v88, 0x40800000
+v_mov_b32 v89, 0x40900000
+v_mov_b32 v90, 0x40a00000
+v_mov_b32 v91, 0x40b00000
+v_mov_b32 v92, 0x40c00000
+v_mov_b32 v93, 0x40d00000
+v_mov_b32 v94, 0x40e00000
+v_mov_b32 v95, 0x40f00000
+clear_results
+v_cvt_scalef32_2xpk16_fp6_f32 v[16:21], v[64:79], v[80:95], s21
+v_and_b32 v8, 3, v3
+v_mov_b32 v9, 0x12345678
+v_cmp_eq_u32 vcc, 1, v8
+s_nop 1
+v_cndmask_b32 v9, v9, 0, vcc
+v_cmp_eq_u32 vcc, 2, v8
+s_nop 1
+v_cndmask_b32 v9, v9, -1, vcc
+v_cvt_scalef32_sr_pk32_fp6_f32 v[24:29], v[64:95], v9, 1.0
+v_mov_b32 v80, v24
+v_mov_b32 v81, v25
+v_mov_b32 v82, v26
+v_mov_b32 v83, v27
+v_mov_b32 v84, v28
+v_mov_b32 v85, v29
+v_cvt_scalef32_pk32_f32_fp6 v[96:127], v[24:29], s21
+checkpoint 1223
+
+.set .Lcts_reg, 96
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1224
+
+.set .Lcts_reg, 112
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1225
+
+s_mov_b32 s22, 0x40800000
+v_cvt_scalef32_pk32_f32_fp6 v[96:127], v[80:85], s22
+.set .Lcts_reg, 96
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1226
+
+.set .Lcts_reg, 112
+.irp dst,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+v_mov_b32 v\dst, v[.Lcts_reg]
+.set .Lcts_reg, .Lcts_reg+1
+.endr
+checkpoint 1227
+
+v_mov_b32 v64, 0x00000000
+v_mov_b32 v65, 0x3d800000
+v_mov_b32 v66, 0x3e000000
+v_mov_b32 v67, 0x3e400000
+v_mov_b32 v68, 0x3e800000
+v_mov_b32 v69, 0x3ea00000
+v_mov_b32 v70, 0x3ec00000
+v_mov_b32 v71, 0x3ee00000
+v_mov_b32 v72, 0x3f000000
+v_mov_b32 v73, 0x3f200000
+v_mov_b32 v74, 0x3f400000
+v_mov_b32 v75, 0x3f600000
+v_mov_b32 v76, 0x3f800000
+v_mov_b32 v77, 0x3fa00000
+v_mov_b32 v78, 0x3fc00000
+v_mov_b32 v79, 0x3fe00000
+v_mov_b32 v80, 0x40000000
+v_mov_b32 v81, 0x40200000
+v_mov_b32 v82, 0x40400000
+v_mov_b32 v83, 0x40600000
+v_mov_b32 v84, 0x40800000
+v_mov_b32 v85, 0x40a00000
+v_mov_b32 v86, 0x40c00000
+v_mov_b32 v87, 0x40e00000
+v_mov_b32 v88, 0x41000000
+v_mov_b32 v89, 0x41200000
+v_mov_b32 v90, 0x41400000
+v_mov_b32 v91, 0x41600000
+v_mov_b32 v92, 0x41800000
+v_mov_b32 v93, 0x41a00000
+v_mov_b32 v94, 0x41c00000
+v_mov_b32 v95, 0x41e00000
+clear_results
+v_cvt_scalef32_2xpk16_bf6_f32 v[16:21], v[64:79], v[80:95], s21
+checkpoint 1228
+
+; Unpack all scalar FP8 and BF8 codes, preserving finite high-exponent values.
+.macro gh_cdna4_fp8_decode base
+clear_results
+v_add_u32 v8, \base, v3
+v_cvt_f32_fp8_e32 v16, v8
+v_cvt_f32_bf8_e32 v17, v8
+v_mov_b32 v9, 3
+v_mov_b32 v10, 0x7fc00000
+v_cmp_class_f32 vcc, v16, v9
+s_nop 1
+v_cndmask_b32 v16, v16, v10, vcc
+v_cmp_class_f32 vcc, v17, v9
+s_nop 1
+v_cndmask_b32 v17, v17, v10, vcc
+; Check the vector unpack forms on the same exhaustive byte sweep.
+v_cvt_scalef32_pk_f32_fp8 v[18:19], v8, 1.0
+v_cvt_scalef32_pk_f32_bf8 v[20:21], v8, 1.0
+v_cvt_scalef32_pk_f16_fp8 v22, v8, 1.0
+v_cvt_scalef32_pk_f16_bf8 v23, v8, 1.0
+v_cvt_scalef32_pk_bf16_fp8 v24, v8, 1.0
+v_cvt_scalef32_pk_bf16_bf8 v25, v8, 1.0
+v_cmp_class_f32 vcc, v18, v9
+s_nop 1
+v_cndmask_b32 v18, v18, v10, vcc
+v_cmp_class_f32 vcc, v20, v9
+s_nop 1
+v_cndmask_b32 v20, v20, v10, vcc
+.irp reg,22,23
+v_cmp_class_f16 vcc, v\reg, v9
+s_nop 1
+v_mov_b32 v13, 0x7e00
+v_cndmask_b32 v\reg, v\reg, v13, vcc
+.endr
+.irp reg,24,25
+v_and_b32 v11, 0x7fff, v\reg
+v_mov_b32 v12, 0x7f80
+v_cmp_gt_u32 vcc, v11, v12
+s_nop 1
+v_mov_b32 v13, 0x7fc0
+v_cndmask_b32 v\reg, v\reg, v13, vcc
+.endr
+
+; Scalar scaled widening updates just the selected half.
+v_mov_b32 v26, 0x5af056f0
+v_mov_b32 v27, v26
+v_cvt_scalef32_f16_fp8 v26, v8, 1.0
+v_cvt_scalef32_f16_bf8 v27, v8, 1.0
+v_mov_b32 v13, 0x5af07e00
+.irp reg,26,27
+v_cmp_class_f16 vcc, v\reg, v9
+s_nop 1
+v_cndmask_b32 v\reg, v\reg, v13, vcc
+.endr
+.endm
+
+gh_cdna4_fp8_decode 0
+checkpoint 1229
+gh_cdna4_fp8_decode 64
+checkpoint 1230
+gh_cdna4_fp8_decode 128
+checkpoint 1231
+gh_cdna4_fp8_decode 192
+checkpoint 1232
+
+.macro gh_cdna4_fp8_pair_inputs
+v_lshrrev_b32 v12, 2, v3
+gh_input_word v8, vcc, v12, 0x41dd1e2e, 0xf1221332, 0xd4043dd2, 0x2f13f312, 0xc310dc10, 0xdf21feff, 0xf2f41d1d, 0x0d20e04d, 0x312cf3c2, 0x334e42df, 0x13f4332e, 0xdccdee2c, 0xfdd4cd40, 0x30312ec2, 0xf31ccdce, 0x2dccf13c
+v_and_b32 v13, 3, v3
+v_lshlrev_b32 v13, 3, v13
+v_lshrrev_b32 v8, v13, v8
+v_bfe_i32 v9, v8, 4, 4
+v_bfe_i32 v8, v8, 0, 4
+v_cvt_f32_i32 v8, v8
+v_cvt_f32_i32 v9, v9
+.endm
+
+; The original seeded pack pairs, exercised in both destination words.
+clear_results
+gh_cdna4_fp8_pair_inputs
+v_cvt_pk_fp8_f32 v16, v8, v9
+v_cvt_pk_fp8_f32 v17, v8, v9 op_sel:[0,0,1]
+v_cvt_pk_bf8_f32 v18, v8, v9
+v_cvt_pk_bf8_f32 v19, v8, v9 op_sel:[0,0,1]
+v_cvt_pk_f32_fp8_e32 v[20:21], v16
+v_cvt_pk_f32_fp8_sdwa v[22:23], v17 src0_sel:WORD_1
+v_cvt_pk_f32_bf8_e32 v[24:25], v18
+v_cvt_pk_f32_bf8_sdwa v[26:27], v19 src0_sel:WORD_1
+checkpoint 1233
+
+; The single-input sequence restarts at the default seed.
+clear_results
+gh_input_word v8, vcc, v12, 0x01fe02fe, 0x0401fdfd, 0x01030302, 0xff010202, 0x03fdfd02, 0xfd040004, 0xff030102, 0x02ff0103, 0xfdfc0100, 0xfc030100, 0xfffeffff, 0xfdff0201, 0x01fd01fd, 0xff02ff04, 0xfe0004fd, 0x00fd0200
+v_bfe_i32 v8, v8, v13, 8
+v_cvt_f32_i32 v8, v8
+v_add_u32 v9, 0x1234, v3
+v_cvt_sr_fp8_f32 v16, v8, v9
+v_cvt_sr_bf8_f32 v17, v8, v9
+v_cvt_f32_fp8 v18, v16
+v_cvt_f32_bf8 v19, v17
+v_cvt_sr_fp8_f32 v10, v8, 0
+v_cvt_sr_bf8_f32 v11, v8, 0
+v_cvt_scalef32_f32_fp8 v20, v10, 4.0
+v_cvt_scalef32_f32_bf8 v21, v11, 4.0
+v_cvt_scalef32_pk_fp8_f32 v22, v8, 0, 2.0
+v_cvt_scalef32_pk_bf8_f32 v23, v8, 0, 2.0
+v_cvt_scalef32_f32_fp8 v24, v22, 2.0
+v_cvt_scalef32_f32_bf8 v25, v23, 2.0
+checkpoint 1234
+
+; Scaled packs from the original FP16 and BF16 input pairs.
+clear_results
+gh_cdna4_fp8_pair_inputs
+v_cvt_pkrtz_f16_f32 v10, v8, v9
+v_lshrrev_b32 v11, 16, v8
+v_and_b32 v12, 0xffff0000, v9
+v_or_b32 v11, v11, v12
+v_cvt_scalef32_pk_fp8_f16 v16, v10, 2.0
+v_cvt_scalef32_pk_bf8_f16 v17, v10, 2.0
+v_cvt_scalef32_pk_fp8_bf16 v18, v11, 2.0
+v_cvt_scalef32_pk_bf8_bf16 v19, v11, 2.0
+v_cvt_scalef32_pk_f32_fp8 v[20:21], v16, 2.0
+v_cvt_scalef32_pk_f32_bf8 v[22:23], v17, 2.0
+v_cvt_scalef32_pk_f32_fp8 v[24:25], v18, 2.0
+v_cvt_scalef32_pk_f32_bf8 v[26:27], v19, 2.0
+checkpoint 1235
+
+clear_results
+v_mov_b32 v8, 0x4430c038
+v_mov_b32 v16, 0x5af056f0
+v_cvt_scalef32_f16_fp8 v16, v8, 2.0
+v_mov_b32 v17, 0x5af056f0
+v_cvt_scalef32_f16_fp8 v17, v8, 2.0 op_sel:[0,0,1]
+v_mov_b32 v18, 0x5af056f0
+v_cvt_scalef32_f16_fp8 v18, v8, 2.0 op_sel:[1,0,0]
+v_mov_b32 v19, 0x5af056f0
+v_cvt_scalef32_f16_fp8 v19, v8, 2.0 op_sel:[0,1,1]
+v_mov_b32 v20, 0x5af056f0
+v_cvt_scalef32_f16_fp8 v20, v8, 2.0 op_sel:[1,1,0]
+v_mov_b32 v8, 0x4238c03c
+v_mov_b32 v21, 0x5af056f0
+v_cvt_scalef32_f16_bf8 v21, v8, 2.0
+v_mov_b32 v22, 0x5af056f0
+v_cvt_scalef32_f16_bf8 v22, v8, 2.0 op_sel:[0,0,1]
+v_mov_b32 v23, 0x5af056f0
+v_cvt_scalef32_f16_bf8 v23, v8, 2.0 op_sel:[1,0,0]
+v_mov_b32 v24, 0x5af056f0
+v_cvt_scalef32_f16_bf8 v24, v8, 2.0 op_sel:[0,1,1]
+v_mov_b32 v25, 0x5af056f0
+v_cvt_scalef32_f16_bf8 v25, v8, 2.0 op_sel:[1,1,0]
+checkpoint 1236
+
+; Write the same lane-selected byte as CTS, with decoys in the other bytes.
+.macro gh_cdna4_sr_byte dst, op, src
+.irp reg,48,49,50,51
+v_mov_b32 v\reg, 0xdeadbeef
+.endr
+\op v48, \src, s21, 2.0
+\op v49, \src, s21, 2.0 op_sel:[0,0,1,0]
+\op v50, \src, s21, 2.0 op_sel:[0,0,0,1]
+\op v51, \src, s21, 2.0 op_sel:[0,0,1,1]
+v_mov_b32 \dst, v48
+v_cmp_eq_u32 vcc, 1, v12
+s_nop 1
+v_cndmask_b32 \dst, \dst, v49, vcc
+v_cmp_eq_u32 vcc, 2, v12
+s_nop 1
+v_cndmask_b32 \dst, \dst, v50, vcc
+v_cmp_eq_u32 vcc, 3, v12
+s_nop 1
+v_cndmask_b32 \dst, \dst, v51, vcc
+.endm
+
+clear_results
+v_lshrrev_b32 v12, 2, v3
+gh_input_word v8, vcc, v12, 0x01fe02fe, 0x0401fdfd, 0x01030302, 0xff010202, 0x03fdfd02, 0xfd040004, 0xff030102, 0x02ff0103, 0xfdfc0100, 0xfc030100, 0xfffeffff, 0xfdff0201, 0x01fd01fd, 0xff02ff04, 0xfe0004fd, 0x00fd0200
+v_and_b32 v12, 3, v3
+v_lshlrev_b32 v13, 3, v12
+v_bfe_i32 v8, v8, v13, 8
+v_cvt_f32_i32 v8, v8
+v_cvt_f16_f32 v9, v8
+v_lshrrev_b32 v10, 16, v8
+s_mov_b32 s21, 0xabcd
+gh_cdna4_sr_byte v16, v_cvt_scalef32_sr_fp8_f32, v8
+gh_cdna4_sr_byte v17, v_cvt_scalef32_sr_fp8_f16, v9
+gh_cdna4_sr_byte v18, v_cvt_scalef32_sr_fp8_bf16, v10
+gh_cdna4_sr_byte v19, v_cvt_scalef32_sr_bf8_f32, v8
+gh_cdna4_sr_byte v20, v_cvt_scalef32_sr_bf8_f16, v9
+gh_cdna4_sr_byte v21, v_cvt_scalef32_sr_bf8_bf16, v10
+checkpoint 1237
+
+clear_results
+v_mov_b32 v80, 0xc500c600
+v_mov_b32 v81, 0xc400c500
+v_mov_b32 v82, 0x3c003c00
+v_mov_b32 v83, 0xc400c600
+v_mov_b32 v84, 0xc4004400
+v_mov_b32 v85, 0x40004200
+v_mov_b32 v86, 0x4400c400
+v_mov_b32 v87, 0xc2003c00
+v_mov_b32 v88, 0x46004500
+v_mov_b32 v89, 0xc5004400
+v_mov_b32 v90, 0x4200c400
+v_mov_b32 v91, 0x4600c200
+v_mov_b32 v92, 0x45004000
+v_mov_b32 v93, 0x42004500
+v_mov_b32 v94, 0xc400c500
+v_mov_b32 v95, 0x40004000
+v_cvt_scalef32_sr_pk32_fp6_f16 v[16:21], v[80:95], s21, 2.0
+v_cvt_scalef32_sr_pk32_bf6_f16 v[24:29], v[80:95], s21, 2.0
+checkpoint 1238
+
+clear_results
+v_mov_b32 v80, 0xc0a0c0c0
+v_mov_b32 v81, 0xc080c0a0
+v_mov_b32 v82, 0x3f803f80
+v_mov_b32 v83, 0xc080c0c0
+v_mov_b32 v84, 0xc0804080
+v_mov_b32 v85, 0x40004040
+v_mov_b32 v86, 0x4080c080
+v_mov_b32 v87, 0xc0403f80
+v_mov_b32 v88, 0x40c040a0
+v_mov_b32 v89, 0xc0a04080
+v_mov_b32 v90, 0x4040c080
+v_mov_b32 v91, 0x40c0c040
+v_mov_b32 v92, 0x40a04000
+v_mov_b32 v93, 0x404040a0
+v_mov_b32 v94, 0xc080c0a0
+v_mov_b32 v95, 0x40004000
+v_cvt_scalef32_sr_pk32_fp6_bf16 v[16:21], v[80:95], s21, 2.0
+v_cvt_scalef32_sr_pk32_bf6_bf16 v[24:29], v[80:95], s21, 2.0
+checkpoint 1239
+
+clear_results
+v_bfe_u32 v12, v3, 2, 3
+gh_input_word v8, vcc, v12, 0x74badce4, 0xcc82b917, 0x557439e1, 0x2f2c64a3, 0x41391940, 0x7a38ea3e, 0x0d76a90e, 0xfbde2841
+v_and_b32 v13, 3, v3
+v_lshlrev_b32 v13, 3, v13
+v_lshrrev_b32 v8, v13, v8
+v_cvt_scalef32_pk_f16_fp4 v9, v8, 2.0
+v_cvt_scalef32_pk_bf16_fp4 v10, v8, 2.0
+v_cvt_scalef32_sr_pk_fp4_f16 v16, v9, s21, 2.0
+v_cvt_scalef32_sr_pk_fp4_bf16 v17, v10, s21, 2.0
+checkpoint 1240
+
+; Preserve the byte patterns and packed LDS strides of the former wrapper tests.
+clear_results
+s_waitcnt 0
+s_mov_b32 m0, -1
+v_lshlrev_b32 v36, 3, v3
+v_add_u32 v37, 512, v36
+v_mul_lo_u32 v38, 12, v3
+v_add_u32 v38, 1024, v38
+v_add_u32 v39, 1792, v36
+
+v_add_u32 v8, 0x12345670, v3
+v_sub_u32 v9, 0x89abcdef, v3
+ds_write_b64 v36, v[8:9]
+
+v_mov_b32 v11, 0x01010101
+v_mul_lo_u32 v8, v11, v3
+v_add_u32 v8, 0x13121110, v8
+v_add_u32 v9, 0x04040404, v8
+ds_write_b64 v37, v[8:9]
+
+v_add_u32 v8, 0x0f1e2d3c, v3
+v_sub_u32 v9, 0x4b5a6978, v3
+v_mov_b32 v11, 0x8c7d6e5f
+v_mad_u32_u24 v10, v3, 3, v11
+ds_write_b96 v38, v[8:10]
+
+v_mov_b32 v11, 0x00040004
+v_mul_lo_u32 v8, v11, v3
+v_add_u32 v8, 0x30013000, v8
+v_add_u32 v9, 0x00020002, v8
+ds_write_b64 v39, v[8:9]
+
+s_waitcnt 0
+ds_read_b64_tr_b4 v[16:17], v36
+ds_read_b64_tr_b8 v[18:19], v37
+ds_read_b96_tr_b6 v[20:22], v38
+ds_read_b64_tr_b16 v[24:25], v39
+s_waitcnt 0
+checkpoint 1241
+
+.include "cross_lane.inc"
+gh_xlane_read_lanes 950, 64, vcc
+checkpoint 1242
+gh_xlane_swizzle 950
+checkpoint 1243
+gh_xlane_quarters 950, 64, vcc
+checkpoint 1244
+gh_xlane_permlane 950, 64
+checkpoint 1245
+
+.macro gh_cts_mfma_wait
+.rept 4
+s_nop 15
+.endr
+.endm
+
+; Both F64 forms negate A and C. With A=1, B=2, C=0.5 every result is -8.5.
+clear_results
+v_mov_b32 v32, 0
+v_mov_b32 v33, 0x3ff00000
+v_mov_b32 v40, 0
+v_mov_b32 v41, 0x40000000
+.irp reg,17,19,21,23
+v_mov_b32 v\reg, 0x3fe00000
+.endr
+s_nop 1
+v_mfma_f64_16x16x4_f64 v[16:23], v[32:33], v[40:41], v[16:23] neg:[1,0,1]
+gh_cts_mfma_wait
+checkpoint 1246
+
+clear_results
+v_mov_b32 v17, 0x3fe00000
+s_nop 1
+v_mfma_f64_4x4x4_4b_f64 v[16:17], v[32:33], v[40:41], v[16:17] neg:[1,0,1]
+gh_cts_mfma_wait
+checkpoint 1247
+
+; A and B both encode 1 + floor(lane / 16). The different A and B broadcast
+; controls select distinct values for the four-batch MFMA.
+v_lshrrev_b32 v50, 4, v0
+v_add_u32 v50, 1, v50
+v_cvt_f32_u32 v32, v50
+v_cvt_f16_f32 v34, v32
+v_lshl_or_b32 v34, v34, 16, v34
+v_mov_b32 v35, v34
+s_nop 1
+v_mfma_f32_16x16x1_4b_f32 v[16:31], v32, v32, 0.5 cbsz:2 abid:3 blgp:5
+gh_cts_mfma_wait
+checkpoint 1248
+v_mfma_f32_16x16x4_4b_f16 v[16:31], v[34:35], v[34:35], 0.5 cbsz:2 abid:3 blgp:5
+gh_cts_mfma_wait
+checkpoint 1249
+
+; All six-bit values occupy three dwords per 16 elements.
+; Each packed matrix input encodes 1.
+.macro gh_cts_mfma_unit dst, fmt, width
+.set gh_mfma_word, 0
+.rept \width
+.if (\fmt == 2) || (\fmt == 3)
+.if \fmt == 2
+.set gh_mfma_code, 0x08
+.else
+.set gh_mfma_code, 0x0c
+.endif
+.if gh_mfma_word % 3 == 0
+v_mov_b32 v[\dst+gh_mfma_word], (0x41041041 * gh_mfma_code) & 0xffffffff
+.elseif gh_mfma_word % 3 == 1
+v_mov_b32 v[\dst+gh_mfma_word], (0x10410410 * gh_mfma_code + (gh_mfma_code >> 2)) & 0xffffffff
+.else
+v_mov_b32 v[\dst+gh_mfma_word], (0x04104104 * gh_mfma_code + (gh_mfma_code >> 4)) & 0xffffffff
+.endif
+.elseif \fmt == 4
+v_mov_b32 v[\dst+gh_mfma_word], 0x22222222
+.elseif \fmt == 1
+v_mov_b32 v[\dst+gh_mfma_word], 0x3c3c3c3c
+.else
+v_mov_b32 v[\dst+gh_mfma_word], 0x38383838
+.endif
+.set gh_mfma_word, gh_mfma_word + 1
+.endr
+.endm
+
+.macro gh_cts_scaled_mfma size, afmt, awidth, bfmt, bwidth
+clear_results
+gh_cts_mfma_unit 32, \afmt, \awidth
+gh_cts_mfma_unit 40, \bfmt, \bwidth
+; Scale A by 2 or 4 according to row parity, and B by 1 or 2
+; according to column bit 1. Repeat the exponent in each packed byte.
+v_and_b32 v48, 1, v0
+v_bfe_u32 v49, v0, 1, 1
+v_mov_b32 v50, 0x01010101
+v_mul_lo_u32 v48, v50, v48
+v_mul_lo_u32 v49, v50, v49
+v_add_u32 v48, 0x80808080, v48
+v_add_u32 v49, 0x7f7f7f7f, v49
+s_nop 1
+.if \size == 16
+v_mfma_scale_f32_16x16x128_f8f6f4 v[16:19], v[32:32+\awidth-1], v[40:40+\bwidth-1], v[16:19], v48, v49 cbsz:\afmt blgp:\bfmt
+.else
+v_mfma_scale_f32_32x32x64_f8f6f4 v[16:31], v[32:32+\awidth-1], v[40:40+\bwidth-1], v[16:31], v48, v49 cbsz:\afmt blgp:\bfmt
+.endif
+gh_cts_mfma_wait
+.endm
+
+gh_cts_scaled_mfma 16, 0, 8, 1, 8
+checkpoint 1250
+gh_cts_scaled_mfma 16, 2, 6, 2, 6
+checkpoint 1251
+gh_cts_scaled_mfma 16, 3, 6, 3, 6
+checkpoint 1252
+gh_cts_scaled_mfma 16, 2, 6, 4, 4
+checkpoint 1253
+gh_cts_scaled_mfma 16, 4, 4, 2, 6
+checkpoint 1254
+gh_cts_scaled_mfma 16, 0, 8, 4, 4
+checkpoint 1255
+gh_cts_scaled_mfma 16, 0, 8, 2, 6
+checkpoint 1256
+gh_cts_scaled_mfma 16, 4, 4, 0, 8
+checkpoint 1257
+gh_cts_scaled_mfma 16, 3, 6, 4, 4
+checkpoint 1258
+gh_cts_scaled_mfma 16, 1, 8, 4, 4
+checkpoint 1259
+gh_cts_scaled_mfma 16, 2, 6, 0, 8
+checkpoint 1260
+gh_cts_scaled_mfma 32, 0, 8, 1, 8
+checkpoint 1261
+gh_cts_scaled_mfma 32, 2, 6, 2, 6
+checkpoint 1262
+gh_cts_scaled_mfma 32, 3, 6, 3, 6
+checkpoint 1263
+gh_cts_scaled_mfma 32, 2, 6, 4, 4
+checkpoint 1264
+gh_cts_scaled_mfma 32, 4, 4, 2, 6
+checkpoint 1265
+gh_cts_scaled_mfma 32, 0, 8, 4, 4
+checkpoint 1266
+gh_cts_scaled_mfma 32, 0, 8, 2, 6
+checkpoint 1267
+gh_cts_scaled_mfma 32, 4, 4, 0, 8
+checkpoint 1268
+
+.include "float_atomics.inc"
+gh_float_atomics 950, 64, s68
+checkpoint 1269
 
 .Lfinish:
 s_waitcnt 0
