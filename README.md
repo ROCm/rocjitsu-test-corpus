@@ -52,8 +52,9 @@ selections. Accepted inputs do not by themselves establish case qualification.
 
 - `corpus/iree/`: IREE HIP e2e and matmul cases described by JSON files. The
   suite compiles with `iree-compile` and runs with `iree-run-module`.
-- `corpus/kernels/`: standalone HIP kernel reproducers. Current backends include
-  `hip-stream-k`, `hip-matmul`, `hipkittens`, and `rocblas`.
+- `corpus/kernels/`: standalone GPU kernels, including [Guitar Hero](corpus/kernels/cases/guitar-hero/README.md)
+  assembly tests for integer, floating-point, and memory instructions. Other
+  backends include `hip-stream-k`, `hip-matmul`, `hipkittens`, and `rocblas`.
 - `corpus/cts/`: HIP semantic tests organized by target family, including
   FPSan-derived floating-point cases and standalone integer ISA cases. The
   gfx1250 integer suite covers the portable RDNA4 integer families, both
