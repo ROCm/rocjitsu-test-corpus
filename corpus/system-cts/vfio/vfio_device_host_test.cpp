@@ -2365,6 +2365,63 @@ TEST(VfioDeviceHostLifecycle, DeliversAMessageToTheVectorTheClientArmed) {
   expect_empty(second);
 }
 
+// A BAR command can drain engine work whose final IRQ needs the host's library lock.
+TEST(VfioDeviceHostLifecycle, BarCompletionLetsAnEngineDeliverItsLastInterrupt) {
+  using namespace std::chrono_literals;
+  class DrainingDevice final : public RaisingDevice {
+  public:
+    int64_t begin_bar_access(int bar, std::span<std::byte> buf, uint64_t offset, bool write,
+                             std::function<void()> &completion) override {
+      if (write && offset == 0x100) {
+        completion = [this] {
+          draining.set_value();
+          completed_before_next_request =
+              delivered.get_future().wait_for(3s) == std::future_status::ready;
+        };
+      }
+      return bar_access(bar, buf, offset, write);
+    }
+    std::promise<void> draining, delivered;
+    bool completed_before_next_request = false;
+  } device;
+
+  rocjitsu::test::ScopedTempDirectory runtime;
+  ASSERT_TRUE(initialize_runtime_directory(runtime, "rj-v-"));
+  const std::string socket_path = runtime.path() + "/v.sock";
+  rocjitsu::VfioDeviceHost host(socket_path, device);
+  ASSERT_TRUE(host.build());
+  std::jthread serving([&host](std::stop_token stop) { (void)host.run(stop); });
+  rocjitsu::test::VfioUserClient client;
+  bool attached = false;
+  for (int attempt = 0; attempt < 200 && !attached; ++attempt) {
+    attached = client.connect(socket_path);
+    if (!attached)
+      std::this_thread::sleep_for(10ms);
+  }
+  ASSERT_TRUE(attached);
+  ScopedFd event(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC));
+  ASSERT_GE(event.get(), 0);
+  ASSERT_TRUE(client.arm_irq(VFIO_PCI_MSIX_IRQ_INDEX, event.get()));
+
+  auto engine = std::async(std::launch::async, [&device] {
+    if (device.draining.get_future().wait_for(3s) != std::future_status::ready)
+      return false;
+    const bool raised = device.raise();
+    device.delivered.set_value();
+    return raised;
+  });
+  const std::array<std::byte, 4> command{};
+  ASSERT_TRUE(client.region_write(VFU_PCI_DEV_BAR0_REGION_IDX, 0x100, command));
+  ASSERT_TRUE(finish_protocol_request(client));
+  EXPECT_TRUE(engine.get());
+  serving.request_stop();
+  serving.join();
+  EXPECT_TRUE(device.completed_before_next_request);
+  eventfd_t count = 0;
+  ASSERT_EQ(::eventfd_read(event.get(), &count), 0);
+  EXPECT_EQ(count, 1u);
+}
+
 // A server-thread request is allowed to invoke a device action that re-enters
 // the transport. Interrupt delivery is the smallest complete example: the
 // request already runs inside the libvfio-user serialization lock, then the
