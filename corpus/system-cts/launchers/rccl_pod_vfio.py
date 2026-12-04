@@ -130,6 +130,10 @@ def guest_sections(
         raise GateError(f"node {node}: invalid bound GPU list {devices}")
     # RCCL prints the PCI address as hex without separators or leading zeros.
     bus_ids = tuple(int(bdf.replace(":", "").replace(".", ""), 16) for bdf in bdfs)
+    if profile == MIXED_POD:
+        copies = re.findall(r"^pod: node=\d+ copy_gpus=.*$", clean, re.M)
+        if copies != [f"pod: node={node} copy_gpus=2 rounds=4 result=PASS"]:
+            raise GateError(f"node {node}: missing complete two-GPU round trips")
     headers = list(RANK_HEADER.finditer(clean))
     sections = {}
     for index, header in enumerate(headers):

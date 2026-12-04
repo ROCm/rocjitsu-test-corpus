@@ -56,6 +56,11 @@ listed in PCI address order by the guest. Each case's channels must match
 its completed communicator. The shared `commId` must agree across ranks
 for each case and payload size.
 
+`GuestPod` also requires four rounds of guarded HIP copies on both devices
+of every guest. The copy probe sets `HSA_ENABLE_SDMA=1` and
+`GPU_FORCE_BLIT_COPY_SIZE=0` so HIP can select SDMA even for the 4,097-byte
+write and 4,171-byte read. These settings apply only to the probe.
+
 ## Historical qualification inputs
 
 The manual commands below run from the rocjitsu source directory. Set
@@ -162,6 +167,8 @@ image must include its loader and the transitive HIP/ROCr libraries:
 hipcc --offload-arch=gfx1250 -O2 \
   -o /path/to/hip_owner_peer_refetch "$CORPUS"/corpus/system-cts/guest/hip_owner_peer_refetch.cpp
 cmake --build build-vfio --target hip_rccl_gfx1250_test_target
+hipcc --offload-arch=gfx1250 -O2 \
+  -o /path/to/hip_copy_roundtrip "$CORPUS"/corpus/system-cts/guest/hip_copy_roundtrip.cpp
 ```
 
 Start from a compatible guest staging root containing BusyBox, the matching
@@ -183,6 +190,8 @@ cp -a /path/to/compatible-base-root/. /path/to/pod-root/
 install -D -m 0755 "$CORPUS"/corpus/system-cts/guest/rccl_pod_init /path/to/pod-root/init
 install -D -m 0755 build-vfio/tests/hip_rccl_gfx1250_test \
   /path/to/pod-root/opt/rocjitsu/bin/hip_rccl_gfx1250_test
+install -D -m 0755 /path/to/hip_copy_roundtrip \
+  /path/to/pod-root/opt/rocjitsu/bin/hip_copy_roundtrip
 (cd /path/to/pod-root && find . -print0 | cpio --null -o -H newc) \
   | gzip -9 > /path/to/pod-initramfs.gz
 

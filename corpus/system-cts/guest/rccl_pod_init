@@ -104,6 +104,14 @@ export HSA_NO_SCRATCH_RECLAIM=1
 export HSA_HOTSWAP_DISABLE=1 HSA_HOTSWAP_ENABLE=0
 export LD_LIBRARY_PATH=/opt/rocm/lib:/opt/rocm/core-7.14/lib:/opt/rocm/core-7.14/lib/llvm/lib:/opt/rocm/core-7.14/lib/rocm_sysdeps/lib
 unset HIP_VISIBLE_DEVICES CUDA_VISIBLE_DEVICES GPU_DEVICE_ORDINAL HSA_VISIBLE_DEVICES
+unset ROCR_VISIBLE_DEVICES
+
+if [ "$gpus" -eq 2 ]; then
+  HSA_ENABLE_SDMA=1 GPU_FORCE_BLIT_COPY_SIZE=0 /bin/busybox timeout -s TERM -k 10 180 \
+    /opt/rocjitsu/bin/hip_copy_roundtrip "$node" || {
+    echo "pod: FATAL: node=$node guarded device copies failed"; poweroff -f; exit 1;
+  }
+fi
 
 rank_base=$((node * gpus))
 world_size=$((nodes * gpus))
