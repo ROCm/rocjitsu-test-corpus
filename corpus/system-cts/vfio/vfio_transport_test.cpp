@@ -39,6 +39,7 @@ namespace fs = std::filesystem;
 fs::path cli;
 fs::path manifest;
 fs::path compact_config;
+fs::path minimum_bar_config;
 
 class FileDescriptor {
 public:
@@ -87,7 +88,7 @@ protected:
   }
 
   void start(unsigned count, bool selected_node = false, bool expect_ready = true) {
-    std::vector<std::string> args{cli, "--config", selected_node ? manifest : compact_config};
+    std::vector<std::string> args{cli, "--config", selected_node ? manifest : local_config};
     if (selected_node) {
       args.insert(args.end(), {"--node", "node0"});
     } else {
@@ -161,18 +162,23 @@ protected:
     ASSERT_NO_FATAL_FAILURE(expect_exit(0));
   }
 
-  void expect_launcher_owns_shutdown() {
-    // This exceeds the VFIO server's five-second partial-disconnect grace.
-    std::this_thread::sleep_for(5500ms);
+  void expect_running() {
     int status;
     const pid_t waited = ::waitpid(child_, &status, WNOHANG);
     if (waited == child_) {
       child_ = -1;
     }
-    ASSERT_EQ(waited, 0) << "server exited after the whole node disconnected";
+    ASSERT_EQ(waited, 0) << "server exited before the launcher requested shutdown";
+  }
+
+  void expect_launcher_owns_shutdown() {
+    // This exceeds the VFIO server's five-second partial-disconnect grace.
+    std::this_thread::sleep_for(5500ms);
+    ASSERT_NO_FATAL_FAILURE(expect_running());
     ASSERT_NO_FATAL_FAILURE(stop());
   }
 
+  fs::path local_config = compact_config;
   fs::path directory;
   fs::path unlinked_cwd;
 
@@ -282,6 +288,45 @@ TEST_F(VfioCli, EnumeratesTheGfx1250EndpointAndItsMsixRegions) {
   EXPECT_EQ(value, 0u);
   ASSERT_TRUE(read_value(client, VFIO_PCI_CONFIG_REGION_INDEX, 0, value));
   EXPECT_EQ(value, 0x75c11002u);
+  ASSERT_NO_FATAL_FAILURE(stop());
+  EXPECT_FALSE(fs::exists(socket_path(0)));
+}
+
+TEST_F(VfioCli, RealizesTheMinimumVramAndDoorbellBars) {
+  local_config = minimum_bar_config;
+  ASSERT_NO_FATAL_FAILURE(start(1));
+  VfioUserClient client;
+  ASSERT_TRUE(client.connect(socket_path(0)));
+  for (const auto bar : {VFIO_PCI_BAR0_REGION_INDEX, VFIO_PCI_BAR2_REGION_INDEX}) {
+    SCOPED_TRACE(bar);
+    uint64_t size;
+    uint32_t flags;
+    ASSERT_TRUE(client.region_info(bar, size, flags));
+    EXPECT_EQ(size, 16u);
+    EXPECT_EQ(flags & (VFIO_REGION_INFO_FLAG_READ | VFIO_REGION_INFO_FLAG_WRITE),
+              VFIO_REGION_INFO_FLAG_READ | VFIO_REGION_INFO_FLAG_WRITE);
+  }
+  ASSERT_NO_FATAL_FAILURE(stop());
+}
+
+TEST_F(VfioCli, KeepsTheLauncherInControlAfterItsOnlyMappableClientDisconnects) {
+  ASSERT_NO_FATAL_FAILURE(start(1));
+  {
+    VfioUserClient first;
+    ASSERT_TRUE(first.connect(socket_path(0)));
+    uint64_t size;
+    uint32_t flags;
+    ASSERT_TRUE(first.region_info(VFIO_PCI_BAR0_REGION_INDEX, size, flags));
+    ASSERT_NE(flags & VFIO_REGION_INFO_FLAG_MMAP, 0u);
+  }
+  const auto deadline = std::chrono::steady_clock::now() + 5500ms;
+  // The listening socket can still accept a connection into its backlog.
+  // A second VMM must be unable to negotiate a protocol session on it.
+  VfioUserClient replacement;
+  EXPECT_FALSE(replacement.connect(socket_path(0)));
+  // Even an immediate rejection must leave time to observe an early server exit.
+  std::this_thread::sleep_until(deadline);
+  ASSERT_NO_FATAL_FAILURE(expect_running());
   ASSERT_NO_FATAL_FAILURE(stop());
   EXPECT_FALSE(fs::exists(socket_path(0)));
 }
@@ -497,12 +542,14 @@ TEST_F(VfioCli, CleansFirstListenerWhenSecondCannotBind) {
 
 int main(int argc, char **argv) {
   testing::InitGoogleTest(&argc, argv);
-  if (argc != 4) {
-    std::fprintf(stderr, "usage: %s ROCJITSU NODE_MANIFEST SINGLE_GPU_CONFIG\n", argv[0]);
+  if (argc != 5) {
+    std::fprintf(stderr, "usage: %s ROCJITSU NODE_MANIFEST SINGLE_GPU_CONFIG MINIMUM_BAR_CONFIG\n",
+                 argv[0]);
     return 2;
   }
   cli = fs::absolute(argv[1]);
   manifest = fs::absolute(argv[2]);
   compact_config = fs::absolute(argv[3]);
+  minimum_bar_config = fs::absolute(argv[4]);
   return RUN_ALL_TESTS();
 }

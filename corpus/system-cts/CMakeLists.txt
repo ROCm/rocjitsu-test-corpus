@@ -43,8 +43,15 @@ add_executable(vfio_system_cts vfio/vfio_transport_test.cpp vfio/vfio_user_clien
 target_compile_features(vfio_system_cts PRIVATE cxx_std_20)
 target_include_directories(vfio_system_cts SYSTEM PRIVATE "${VFIO_USER_INCLUDE_DIR}")
 target_link_libraries(vfio_system_cts PRIVATE GTest::gtest Threads::Threads)
+set(single_config "${CMAKE_CURRENT_SOURCE_DIR}/vfio/single_gpu.json")
+set(minimum_bar_config "${CMAKE_CURRENT_BINARY_DIR}/minimum_bars.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${single_config}")
+file(READ "${single_config}" config)
+string(JSON config SET "${config}" vm gpu pci vram_aperture_bytes 16)
+string(JSON config SET "${config}" vm gpu pci doorbell_aperture_bytes 16)
+file(CONFIGURE OUTPUT "${minimum_bar_config}" CONTENT "${config}\n" @ONLY)
 add_test(NAME SystemCTS.VfioTransport COMMAND vfio_system_cts "${ROCJITSU_EXECUTABLE}"
-         "${pod_config}" "${CMAKE_CURRENT_SOURCE_DIR}/vfio/single_gpu.json")
+         "${pod_config}" "${single_config}" "${minimum_bar_config}")
 set_tests_properties(SystemCTS.VfioTransport PROPERTIES LABELS "system-cts;vfio" TIMEOUT 180)
 
 foreach(check IN ITEMS run_rccl_scaleout run_rccl_pod_emulated_node rccl_pod_evidence run_workload)
