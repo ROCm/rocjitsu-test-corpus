@@ -1,11 +1,14 @@
 name: Test VFIO guests and the MI455X cluster
 description: Provision the gfx1250 guests and run the scale-up and scale-out corpus
 inputs:
-  rocjitsu:
-    description: Source directory of the selected simulator
+  qemu-patch-script:
+    description: Pinned patch recipe used only to build the qualified QEMU bundle
+    required: true
+  ip-discovery:
+    description: Path to the discovery table generator for guest image preparation
     required: true
   build-dir:
-    description: Configured simulator build directory
+    description: Standalone corpus build previously configured by test-vfio-transport
     required: true
 runs:
   using: composite
@@ -14,11 +17,11 @@ runs:
       id: inputs
       shell: bash
       env:
-        ROCJITSU: ${{ inputs.rocjitsu }}
+        QEMU_PATCH_SCRIPT: ${{ inputs.qemu-patch-script }}
       run: |
         guest="$GITHUB_ACTION_PATH/../../../corpus/system-cts/guest"
         key=$(cat "$guest"/{build_base.sh,stage_modules.py,export_dkms.py,ubuntu-kernel.sha256} \
-              "$ROCJITSU/scripts/apply-qemu-pcie-fixes.sh" "$ROCJITSU"/patches/qemu/10.1/*.patch | sha256sum)
+              "$QEMU_PATCH_SCRIPT" "$(dirname "$QEMU_PATCH_SCRIPT")"/../patches/qemu/10.1/*.patch | sha256sum)
         echo "digest=${key%% *}" >> "$GITHUB_OUTPUT"
 
     - name: Install guest image tools
@@ -39,19 +42,20 @@ runs:
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
-        ROCJITSU: ${{ inputs.rocjitsu }}
+        QEMU_PATCH_SCRIPT: ${{ inputs.qemu-patch-script }}
       run: |
         sudo -n apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
           autoconf automake bc bison build-essential ca-certificates curl flex git kmod \
           libelf-dev libfdt-dev libglib2.0-dev libssl-dev libtool ninja-build pkg-config \
           python3-venv rsync
         bash "$GITHUB_ACTION_PATH/../../../corpus/system-cts/guest/build_base.sh" \
-          "$ROCJITSU" "$RUNNER_TEMP/vfio-cts/base"
+          "$QEMU_PATCH_SCRIPT" "$RUNNER_TEMP/vfio-cts/base"
 
     - name: Build images with the selected simulator and pinned guest userspace
       shell: bash
       env:
         BUILD_DIR: ${{ inputs.build-dir }}
+        IP_DISCOVERY: ${{ inputs.ip-discovery }}
       run: |
         guest="$GITHUB_ACTION_PATH/../../../corpus/system-cts/guest"
         python -m venv "$RUNNER_TEMP/vfio-guest-sdk"
@@ -67,7 +71,8 @@ runs:
         export LD_LIBRARY_PATH="$ROCM_PATH/lib${pythonLocation:+:$pythonLocation/lib}"
         "$guest_python" "$guest/build_images.py" \
           --base "$RUNNER_TEMP/vfio-cts/base" --rocm "$ROCM_PATH" \
-          --build "$BUILD_DIR" --output "$RUNNER_TEMP/vfio-cts/images"
+          --rank "$BUILD_DIR/rccl/hip_rccl_gfx1250_test" --ip-discovery "$IP_DISCOVERY" \
+          --output "$RUNNER_TEMP/vfio-cts/images"
 
     - name: Run the four-node topology, RCCL and QEMU workloads
       id: workloads
@@ -82,13 +87,17 @@ runs:
         echo "logs=$ROCJITSU_CTS_LOG_DIR" >> "$GITHUB_OUTPUT"
         export XDG_RUNTIME_DIR="$ROCJITSU_CTS_LOG_DIR/runtime"
         install -d -m 700 "$XDG_RUNTIME_DIR"
+        for case in AllReduce Broadcast AllGather ReduceScatter SendRecv AllCasesInOneSession; do
+          ctest --test-dir "$BUILD_DIR/rccl" --output-on-failure --no-tests=error \
+            -R "^SystemCTS\.RcclDaemon\.Gfx950\.${case}$"
+        done
         cases=(FourNodeMI455X.node{0..3} Network EmulatedPod GuestPeer GuestRecovery GuestLimitedVram GuestNetwork GuestPod)
         tests=()
         for case in "${cases[@]}"; do
           tests+=("tests/test_corpus.py::test_corpus_case[system-cts.gfx1250.SystemCTS.$case]")
         done
         python -m pytest "${tests[@]}" --suite system-cts --target gfx1250 \
-          --binary-dir "$BUILD_DIR/tests/system-cts" --artifact-directory results-vfio-cts -v -ra
+          --binary-dir "$BUILD_DIR" --artifact-directory results-vfio-cts -v -ra
 
     - name: Upload rank, guest, simulator and pytest diagnostics
       if: always() && steps.workloads.outputs.logs != ''

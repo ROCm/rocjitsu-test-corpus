@@ -1,4 +1,4 @@
-"""Qualify a selected VFIO-enabled rocjitsu build through its corpus-owned CTest registrations."""
+"""Run system CTS cases built independently against the selected rocjitsu installation."""
 
 import json
 from pathlib import Path
@@ -11,9 +11,9 @@ from support.define_contracts import BuildResult, CorpusCase
 
 
 def discover(target, binary_dir):
-    if target.target != "gfx1250" or not binary_dir:
+    if target.target not in ("gfx1250", "gfx950") or not binary_dir:
         raise ValueError(
-            "system-cts requires --target gfx1250 and --binary-dir BUILD/tests/system-cts"
+            "system-cts requires --target gfx1250 or gfx950 and --binary-dir for the standalone CTS build"
         )
     directory = Path(binary_dir).expanduser().resolve(strict=True)
     result = subprocess.run(
@@ -29,6 +29,10 @@ def discover(target, binary_dir):
             labels = next(
                 (p["value"] for p in test["properties"] if p["name"] == "LABELS"), []
             )
+            if target.target == "gfx950" and "gfx950" not in labels:
+                continue
+            if target.target == "gfx1250" and "gfx950" in labels:
+                continue
             cases.append(
                 CorpusCase(
                     id=f"system-cts.{target.target}.{name}",

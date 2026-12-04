@@ -16,7 +16,8 @@ The suite checks every rank at the sizes selected for its topology.
 ```sh
 # Optional: use an existing ROCm/amdgpu clone containing amdgpu-31.50.
 # export AMDGPU_SOURCE_DIR=/path/to/amdgpu
-bash "$CORPUS/corpus/system-cts/guest/build_base.sh" "$ROCJITSU" "$GUEST_WORK/base"
+# Only cold guest-base construction needs the patch recipe from rocm-systems.
+bash "$CORPUS/corpus/system-cts/guest/build_base.sh" "$QEMU_PATCH_SCRIPT" "$GUEST_WORK/base"
 guest="$CORPUS/corpus/system-cts/guest"
 python3 -m venv "$GUEST_WORK/guest-sdk"
 uv pip install --python "$GUEST_WORK/guest-sdk/bin/python" --prerelease allow \
@@ -24,7 +25,8 @@ uv pip install --python "$GUEST_WORK/guest-sdk/bin/python" --prerelease allow \
 "$GUEST_WORK/guest-sdk/bin/rocm-sdk" init
 guest_sdk=$("$GUEST_WORK/guest-sdk/bin/rocm-sdk" path --root)
 ROCM_PATH="$guest_sdk" LD_LIBRARY_PATH="$guest_sdk/lib" python3 "$guest/build_images.py" \
-  --base "$GUEST_WORK/base" --rocm "$guest_sdk" --build "$BUILD" \
+  --base "$GUEST_WORK/base" --rocm "$guest_sdk" --rank "$BUILD/rccl/hip_rccl_gfx1250_test" \
+  --ip-discovery "$IP_DISCOVERY" \
   --output "$GUEST_WORK/images"
 ```
 
@@ -38,6 +40,8 @@ RCCL rank binary with its runtime libraries and gfx1250 device code. Each
 builder takes a new output directory. Reuse the base for subsequent builds and
 generate fresh images when the workload, simulator, or SDK changes.
 
+Set `QEMU_PATCH_SCRIPT` to the selected simulator revision’s `scripts/apply-qemu-pcie-fixes.sh`.
+Set `IP_DISCOVERY` to the matching `rj-ip-discovery` executable from its test tools.
 The generated `images/inputs.json` points to both initramfs files, the QEMU
 binary, kernel, staged `amdgpu.ko`, and driver source archive. Its paths are
 relative, so `base/` and `images/` can move together. For a qualified CI

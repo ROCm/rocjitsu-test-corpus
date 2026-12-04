@@ -1,41 +1,71 @@
 # Copyright (c) 2026 Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: MIT
 
-# Included from the rocjitsu tests build so the wire client exercises the
-# selected host implementation and matching generated configuration schema.
-add_executable(vfio_system_cts vfio/vfio_device_host_test.cpp vfio/vfio_user_client.cpp)
-rj_configure_target(vfio_system_cts TEST)
-target_include_directories(vfio_system_cts PRIVATE "${CMAKE_SOURCE_DIR}/tests")
-target_link_libraries(
-    vfio_system_cts
-    PRIVATE ${RJ_OBJECT_LIBS} rocjitsu_kmd rocjitsu_vmm_vfu libvfio-user::libvfio-user
-            util flatbuffers Threads::Threads GTest::gtest_main
-)
-target_link_options(vfio_system_cts PRIVATE "LINKER:--wrap=vfu_run_ctx")
-rj_add_test_path(vfio_system_cts RJ_VFU_TEST_CONFIG_PATH "${CMAKE_SOURCE_DIR}/configs/gfx1250_mi455x.json")
-add_test(NAME SystemCTS.VfioTransport COMMAND vfio_system_cts)
+cmake_minimum_required(VERSION 3.24)
+project(vfio_system_cts LANGUAGES CXX)
+include(CTest)
+find_package(GTest CONFIG REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_package(Threads REQUIRED)
+find_program(ROCJITSU_EXECUTABLE rocjitsu REQUIRED)
+get_filename_component(rocjitsu_bindir "${ROCJITSU_EXECUTABLE}" DIRECTORY)
+find_program(ROCJITSU_GUEST_LAUNCHER run-vfio-guest.py
+             HINTS "${rocjitsu_bindir}" NO_DEFAULT_PATH NO_CACHE REQUIRED)
+
+if(NOT ROCJITSU_CONFIG_DIR)
+    execute_process(COMMAND "${ROCJITSU_EXECUTABLE}" paths --json
+                    OUTPUT_VARIABLE paths COMMAND_ERROR_IS_FATAL ANY)
+    string(JSON count LENGTH "${paths}" config_search_dirs)
+    set(config_dirs "")
+    while(count GREATER 0)
+        math(EXPR count "${count} - 1")
+        string(JSON dir GET "${paths}" config_search_dirs ${count})
+        list(PREPEND config_dirs "${dir}")
+    endwhile()
+    find_path(ROCJITSU_CONFIG_DIR gfx1250_mi455x_kmd_4node_2gpu_if.json
+              HINTS ${config_dirs} NO_DEFAULT_PATH NO_CACHE REQUIRED)
+endif()
+set(pod_config "${ROCJITSU_CONFIG_DIR}/gfx1250_mi455x_kmd_4node_2gpu_if.json")
+set(ROCJITSU_CTS_RANK "" CACHE FILEPATH "Corpus-built gfx1250 RCCL rank executable")
+
+# The client uses upstream wire definitions and the Linux UAPI. The server is
+# the selected executable in a separate process.
+find_path(VFIO_USER_INCLUDE_DIR vfio-user.h PATH_SUFFIXES vfio-user)
+if(NOT VFIO_USER_INCLUDE_DIR)
+    include(FetchContent)
+    FetchContent_Declare(vfio_user_headers
+        GIT_REPOSITORY https://github.com/nutanix/libvfio-user.git
+        GIT_TAG 5b9c7220647e45a0bbfc2a22bef05bbfd56e5742)
+    FetchContent_MakeAvailable(vfio_user_headers)
+    set(VFIO_USER_INCLUDE_DIR "${vfio_user_headers_SOURCE_DIR}/include")
+endif()
+add_executable(vfio_system_cts vfio/vfio_transport_test.cpp vfio/vfio_user_client.cpp)
+target_compile_features(vfio_system_cts PRIVATE cxx_std_20)
+target_include_directories(vfio_system_cts SYSTEM PRIVATE "${VFIO_USER_INCLUDE_DIR}")
+target_link_libraries(vfio_system_cts PRIVATE GTest::gtest Threads::Threads)
+add_test(NAME SystemCTS.VfioTransport COMMAND vfio_system_cts "${ROCJITSU_EXECUTABLE}"
+         "${pod_config}" "${CMAKE_CURRENT_SOURCE_DIR}/vfio/single_gpu.json")
 set_tests_properties(SystemCTS.VfioTransport PROPERTIES LABELS "system-cts;vfio" TIMEOUT 180)
 
-foreach(check IN ITEMS run_vfio_guest run_rccl_scaleout run_rccl_pod_emulated_node rccl_pod_evidence run_workload)
+foreach(check IN ITEMS run_rccl_scaleout run_rccl_pod_emulated_node rccl_pod_evidence run_workload)
     add_test(
         NAME SystemCTS.Launcher.${check}
-        COMMAND "${CMAKE_COMMAND}" -E env "ROCJITSU_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
-                "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/launchers/check_${check}.py"
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/launchers/check_${check}.py"
     )
     set_tests_properties(SystemCTS.Launcher.${check} PROPERTIES LABELS "system-cts;launcher" TIMEOUT 180)
 endforeach()
 add_test(
     NAME SystemCTS.VfioSocketAliases
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/launchers/check_vfio_cli.py"
-            $<TARGET_FILE:rocjitsu_bin> "${CMAKE_SOURCE_DIR}/tests/fixtures/fabric_node_projection.json"
+            "${ROCJITSU_EXECUTABLE}" "${pod_config}"
 )
 set_tests_properties(SystemCTS.VfioSocketAliases PROPERTIES LABELS "system-cts;vfio" TIMEOUT 15)
 
 set(ROCJITSU_CTS_GUEST_INPUTS "" CACHE FILEPATH "JSON manifest for guest system CTS artifacts")
 foreach(node RANGE 0 3)
     add_test(NAME SystemCTS.FourNodeMI455X.node${node}
-             COMMAND $<TARGET_FILE:rocjitsu_bin>
-                     --config "${CMAKE_SOURCE_DIR}/configs/gfx1250_mi455x_kmd_4node_2gpu_if.json"
+             COMMAND "${ROCJITSU_EXECUTABLE}"
+                     --config "${pod_config}"
                      --node node${node} -- "${Python3_EXECUTABLE}"
                      "${CMAKE_CURRENT_SOURCE_DIR}/check_mi455x_node.py" ${node})
     set_tests_properties(SystemCTS.FourNodeMI455X.node${node} PROPERTIES
@@ -43,14 +73,17 @@ foreach(node RANGE 0 3)
 endforeach()
 foreach(workload IN ITEMS Network EmulatedPod GuestPeer GuestRecovery GuestLimitedVram GuestNetwork GuestPod)
     set(guest_args "")
+    if(workload MATCHES "^(Network|EmulatedPod|GuestNetwork|GuestPod)$" AND ROCJITSU_CTS_RANK)
+        list(APPEND guest_args --rank "${ROCJITSU_CTS_RANK}")
+    endif()
     if(workload MATCHES "^Guest" AND ROCJITSU_CTS_GUEST_INPUTS)
-        set(guest_args --guest-inputs "${ROCJITSU_CTS_GUEST_INPUTS}")
+        list(APPEND guest_args --guest-inputs "${ROCJITSU_CTS_GUEST_INPUTS}")
     endif()
     add_test(
         NAME SystemCTS.${workload}
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run_workload.py" ${workload}
-                --source "${CMAKE_SOURCE_DIR}" --rocjitsu $<TARGET_FILE:rocjitsu_bin>
-                --rank "${CMAKE_BINARY_DIR}/tests/hip_rccl_gfx1250_test" ${guest_args}
+                --config-dir "${ROCJITSU_CONFIG_DIR}" --rocjitsu "${ROCJITSU_EXECUTABLE}"
+                --guest-launcher "${ROCJITSU_GUEST_LAUNCHER}" ${guest_args}
     )
     set_tests_properties(SystemCTS.${workload} PROPERTIES LABELS "system-cts;workload"
                          RUN_SERIAL TRUE TIMEOUT 6000)

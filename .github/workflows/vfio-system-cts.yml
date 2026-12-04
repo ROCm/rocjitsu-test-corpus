@@ -51,7 +51,7 @@ jobs:
           df -h /dev/shm
           sudo -n apt-get -o Acquire::Retries=5 update
           sudo -n apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
-            build-essential ca-certificates curl git libdrm-dev ninja-build
+            build-essential ca-certificates curl git libdrm-dev libgtest-dev ninja-build
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           path: corpus
@@ -60,7 +60,7 @@ jobs:
         with:
           repository: ROCm/rocm-systems
           # Track develop again once it supports this suite.
-          ref: 1b5cde6b024097669a7bda7c8375fb18642340ac
+          ref: f63c79e9c7a62c85db5f243653c7d5b79881798f
           path: rocm-systems
           persist-credentials: false
           sparse-checkout: |
@@ -79,30 +79,31 @@ jobs:
           python -m pip install uv==0.9.26 cmake==3.31.10
           uv pip install -r corpus/requirements.txt cmake==3.31.10
           uv pip install --prerelease allow --index-url https://rocm.nightlies.amd.com/whl-multi-arch/ \
-            "rocm[devel,libraries]==$ROCM_SDK_VERSION" "rocm-sdk-device-gfx1250==$ROCM_SDK_VERSION"
+            "rocm[devel,libraries]==$ROCM_SDK_VERSION" "rocm-sdk-device-gfx1250==$ROCM_SDK_VERSION" "rocm-sdk-device-gfx950==$ROCM_SDK_VERSION"
           rocm-sdk init
           sdk=$(rocm-sdk path --root)
           echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
           echo "ROCM_PATH=$sdk" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$sdk/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
-      - name: Build the simulator, VFIO client and rank workload
+      - name: Install the selected simulator
         run: |
           cmake -S rocm-systems/emulation/rocjitsu -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$ROCM_PATH/lib/llvm/bin/amdclang" \
             -DCMAKE_CXX_COMPILER="$ROCM_PATH/lib/llvm/bin/amdclang++" \
-            -DROCJITSU_ENABLE_VFIO=ON -DROCJITSU_SYSTEM_CTS_DIR="$GITHUB_WORKSPACE/corpus/corpus/system-cts" \
-            -DROCJITSU_CTS_GUEST_INPUTS="$RUNNER_TEMP/vfio-cts/images/inputs.json"
-          cmake --build build --target rocjitsu_bin rocjitsu_shared rocjitsu_hooks rj_ip_discovery \
-            hip_rccl_gfx1250_test_target vfio_system_cts --parallel "$(nproc)"
+            -DBUILD_TESTING=OFF -DROCJITSU_ENABLE_VFIO=ON
+          cmake --build build --parallel "$(nproc)"
+          cmake --install build --prefix "$GITHUB_WORKSPACE/install"
 
       - uses: ./corpus/.github/actions/test-vfio-transport
         with:
-          build-dir: ${{ github.workspace }}/build
+          install-prefix: ${{ github.workspace }}/install
+          build-dir: ${{ github.workspace }}/system-cts-build
       - uses: ./corpus/.github/actions/test-vfio-workloads
         with:
-          rocjitsu: ${{ github.workspace }}/rocm-systems/emulation/rocjitsu
-          build-dir: ${{ github.workspace }}/build
+          qemu-patch-script: ${{ github.workspace }}/rocm-systems/emulation/rocjitsu/scripts/apply-qemu-pcie-fixes.sh
+          ip-discovery: ${{ github.workspace }}/build/tools/rj-ip-discovery/rj-ip-discovery
+          build-dir: ${{ github.workspace }}/system-cts-build
 
       - name: Package the qualified guest bundle
         if: github.event_name != 'pull_request'

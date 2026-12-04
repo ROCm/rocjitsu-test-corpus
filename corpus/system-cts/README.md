@@ -3,14 +3,14 @@
 The gfx1250 system CTS exercises a VFIO-enabled rocjitsu build through a real
 VFIO-user client, a two-GPU Linux guest, and RCCL communicators that span
 multiple logical nodes. The corpus owns the workloads, expected results, and
-test registration. The transport harness links against the selected rocjitsu
-build so that reset and fault-injection cases can observe internal state. The
+test registration. Its VFIO-user client starts an installed rocjitsu process
+and communicates through its sockets using upstream protocol headers. The
 [driver coverage audit](driver-coverage.md) maps each case to its QEMU and
 amdgpu/amdkfd consumers and records the known qualification gaps.
 
 | Case | Execution and required evidence |
 | --- | --- |
-| `VfioTransport` | A real Unix-socket client negotiates a device, maps memory, exercises guest atomics, runs a GART peer transfer, and checks interrupts, quiesce, unmap, reset, and disconnect. |
+| `VfioTransport` | An independent Unix-socket client enumerates the modeled GPU, programs an SDMA ring through its BARs, remaps DMA memory, replaces and rearms MSI-X eventfds, and checks multi-function disconnect and shutdown. |
 | `VfioSocketAliases` and `Launcher.*` | CLI rejection and process lifecycle, including child failure, readiness, isolation, and cleanup. |
 | `Network` | Two daemon nodes, one GPU each. Both ranks must pass all five numerical collectives and report NET/Socket channels. |
 | `FourNodeMI455X.node0` through `.node3` | Launch each node of the shipped four-node MI455X configuration. Check its two KFD GPU IDs, names, unique IDs, PCI device IDs and gfx target, then require HIP to enumerate exactly two devices. |
@@ -47,8 +47,8 @@ failure if bit zero stayed clear.
 
 ```sh
 python3 "$CORPUS/corpus/system-cts/run_workload.py" GuestRecovery --require-msix-pba \
-  --source "$ROCJITSU" --rocjitsu "$BUILD/tools/rocjitsu/rocjitsu" \
-  --rank "$BUILD/tests/hip_rccl_gfx1250_test" --guest-inputs "$GUEST_WORK/images/inputs.json"
+  --config-dir "$PREFIX/share/rocjitsu/configs" --rocjitsu "$PREFIX/bin/rocjitsu" \
+  --guest-launcher "$PREFIX/bin/run-vfio-guest.py" --guest-inputs "$GUEST_WORK/images/inputs.json"
 ```
 
 ## CI
@@ -62,9 +62,9 @@ its own simulator checkout and selects the corpus revision in its workflow.
 
 Both lanes run the socket transport and launcher checks first. They restore
 a checksummed QEMU/kernel/AMDGPU base or build it from upstream sources on a
-cache miss. Each run builds its two initramfs images using the simulator's
+cache miss. Each run builds its two initramfs images using the corpus's
 rank binary and the [guest SDK pins](guest/requirements.txt), then requires
-all eleven workload cases. The daemon and topology tests use the host Release
+the registered workloads. The daemon and topology tests use the host Release
 SDK. The guest pin is independent so a host SDK update cannot silently
 change what the stock kernel driver runs.
 
@@ -79,40 +79,41 @@ for 14 days.
 
 ## Run locally
 
-Set `ROCJITSU` to
-the absolute path to its `emulation/rocjitsu` directory. CMake reads
-`ROCJITSU_SYSTEM_CTS_DIR` and adds the `vfio_system_cts` target. To repeat a
-specific CI run, use the simulator commit recorded by that run's checkout step.
-
-Set `CORPUS` to the absolute path to the `rocjitsu-test-corpus` root, `BUILD`
-to a Release build directory, and `GUEST_WORK` to a short absolute output path.
-Install the corpus pytest requirements and a gfx1250 SDK with HIP and RCCL.
-Set `ROCM_PATH` to the SDK root (`rocm-sdk path --root` for wheel installs).
+Set `PREFIX` to a VFIO-enabled rocjitsu installation, `CORPUS` to this checkout,
+`BUILD` to a standalone corpus build directory, and `GUEST_WORK` to a short
+absolute path. The host needs GoogleTest, a C++20 compiler, the corpus pytest
+requirements and a ROCm SDK with the selected device packages. CMake uses the
+installed upstream VFIO-user headers when present and fetches a pinned copy
+otherwise. Supply `VFIO_USER_INCLUDE_DIR` for an offline build.
 
 ```sh
+export ROCM_PATH=$(rocm-sdk path --root)
 export LD_LIBRARY_PATH="$ROCM_PATH/lib:${LD_LIBRARY_PATH:-}"
-cmake -S "$ROCJITSU" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_COMPILER="$ROCM_PATH/lib/llvm/bin/amdclang" \
-  -DCMAKE_CXX_COMPILER="$ROCM_PATH/lib/llvm/bin/amdclang++" \
-  -DROCJITSU_ENABLE_VFIO=ON -DROCJITSU_SYSTEM_CTS_DIR="$CORPUS/corpus/system-cts" \
+cts="$CORPUS/corpus/system-cts"
+cmake -S "$cts/rccl" -B "$BUILD/rccl" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$ROCM_PATH" -DCMAKE_HIP_COMPILER_ROCM_ROOT="$ROCM_PATH" \
+  -DCMAKE_HIP_COMPILER="$ROCM_PATH/lib/llvm/bin/clang++" '-DCMAKE_HIP_ARCHITECTURES=gfx950;gfx1250' \
+  -DROCJITSU_EXECUTABLE="$PREFIX/bin/rocjitsu" -DROCJITSU_CONFIG_DIR="$PREFIX/share/rocjitsu/configs"
+cmake --build "$BUILD/rccl"
+cmake -S "$cts" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DROCJITSU_EXECUTABLE="$PREFIX/bin/rocjitsu" \
+  -DROCJITSU_CTS_RANK="$BUILD/rccl/hip_rccl_gfx1250_test" \
   -DROCJITSU_CTS_GUEST_INPUTS="$GUEST_WORK/images/inputs.json"
-cmake --build "$BUILD" --target rocjitsu_bin rocjitsu_shared rocjitsu_hooks \
-  rj_ip_discovery hip_rccl_gfx1250_test_target vfio_system_cts
+cmake --build "$BUILD"
 ```
 
-Build the guest base and images using the [guest recipe](guest/README.md),
-then run the suite from the corpus checkout.
+Use a verified guest bundle or build the images with the [guest recipe](guest/README.md).
+The two-node and four-node workloads run from the corpus checkout.
 
 ```sh
 cd "$CORPUS"
-python -m pytest tests/test_corpus.py --suite system-cts --target gfx1250 \
-  --binary-dir "$BUILD/tests/system-cts" -v -ra
+python -m pytest tests/test_corpus.py --suite system-cts --target gfx1250 --binary-dir "$BUILD" -v -ra
+python -m pytest tests/test_corpus.py --suite system-cts --target gfx950 --binary-dir "$BUILD/rccl" -v -ra
 ```
 
-Add `--case four-node` to select the four node checks plus the emulated and QEMU
-eight-rank pods. Use `--case GuestPeer` for the two-GPU coherence case alone.
-The six host transport and launcher checks can run before preparing guest
-inputs with `ctest --test-dir "$BUILD/tests/system-cts" -LE workload --output-on-failure`.
+Use `--case four-node` for the four-node workloads or `--case GuestPeer` for
+the stock-driver coherence case. The host transport and launcher cases run
+with `ctest --test-dir "$BUILD" -LE workload --output-on-failure`.
 Pytest writes a verbose log per case under `.pytest-artifacts/system-cts/gfx1250`.
 Set `ROCJITSU_CTS_LOG_DIR` to a short absolute path to collect raw guest,
 server and rank outputs and the pod result JSON.
@@ -128,8 +129,8 @@ functions. The case fails on a guest log containing `WARNING:`, `Oops:` or
 
 ```sh
 python3 "$CORPUS/corpus/system-cts/run_workload.py" GuestRebind \
-  --source "$ROCJITSU" --rocjitsu "$BUILD/tools/rocjitsu/rocjitsu" \
-  --rank "$BUILD/tests/hip_rccl_gfx1250_test" --guest-inputs "$GUEST_WORK/images/inputs.json"
+  --config-dir "$PREFIX/share/rocjitsu/configs" --rocjitsu "$PREFIX/bin/rocjitsu" \
+  --guest-launcher "$PREFIX/bin/run-vfio-guest.py" --guest-inputs "$GUEST_WORK/images/inputs.json"
 ```
 
 The pinned `amdgpu-31.50` module issues `amdgpu_buddy_fini` warnings during

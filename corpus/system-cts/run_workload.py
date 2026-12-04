@@ -118,9 +118,10 @@ def main():
             "GuestPod",
         ),
     )
-    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--config-dir", type=Path, required=True)
+    parser.add_argument("--guest-launcher", type=Path)
     parser.add_argument("--rocjitsu", type=Path, required=True)
-    parser.add_argument("--rank", type=Path, required=True)
+    parser.add_argument("--rank", type=Path)
     parser.add_argument("--guest-inputs", type=Path)
     parser.add_argument(
         "--require-msix-pba",
@@ -130,10 +131,16 @@ def main():
     args = parser.parse_args()
     if args.require_msix_pba and args.case != "GuestRecovery":
         parser.error("--require-msix-pba applies to GuestRecovery")
-    source = args.source.resolve(strict=True)
+    if args.case in ("Network", "EmulatedPod", "GuestNetwork", "GuestPod"):
+        if not args.rank:
+            parser.error(f"{args.case} requires --rank from the corpus RCCL build")
+        args.rank = args.rank.resolve(strict=True)
+    if args.case.startswith("Guest"):
+        if not args.guest_launcher:
+            parser.error(f"{args.case} requires --guest-launcher")
+        guest_launcher = args.guest_launcher.resolve(strict=True)
     launchers = Path(__file__).resolve().with_name("launchers")
-    guest_launcher = source / "scripts" / "run-vfio-guest.py"
-    config = source / "configs"
+    config = args.config_dir.resolve(strict=True)
     log_root = os.environ.get("ROCJITSU_CTS_LOG_DIR")
     if log_root:
         Path(log_root).mkdir(parents=True, exist_ok=True)
@@ -298,7 +305,7 @@ def main():
         # A driver stuck inside bind can also block guest poweroff. Let the
         # launcher's SIGTERM handler reap QEMU and its VFIO server on timeout.
         invocation = ["timeout", "--kill-after=20s", "300s", *invocation]
-    subprocess.run(invocation, cwd=source, check=True)
+    subprocess.run(invocation, check=True)
     if args.case in ("GuestPeer", "GuestRebind", "GuestRecovery"):
         if args.case == "GuestRecovery":
             check_recovery(output, args.require_msix_pba)

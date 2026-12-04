@@ -28,7 +28,7 @@ def main() -> int:
                 "--config",
                 config,
                 "--node",
-                "tray7",
+                "node0",
                 "--vfio-socket",
                 str(socket),
                 "--vfio-socket",
