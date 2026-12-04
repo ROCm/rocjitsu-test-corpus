@@ -4,7 +4,9 @@ The gfx1250 system CTS exercises a VFIO-enabled rocjitsu build through a real
 VFIO-user client, a two-GPU Linux guest, and RCCL communicators that span
 multiple logical nodes. The corpus owns the workloads, expected results, and
 test registration. The transport harness links against the selected rocjitsu
-build so that reset and fault-injection cases can observe internal state.
+build so that reset and fault-injection cases can observe internal state. The
+[driver coverage audit](driver-coverage.md) maps each case to its QEMU and
+amdgpu/amdkfd consumers and records the known qualification gaps.
 
 | Case | Execution and required evidence |
 | --- | --- |
