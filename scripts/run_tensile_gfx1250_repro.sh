@@ -30,6 +30,7 @@ Environment overrides:
   TENSILELITE_ROOT       Used if --tensilelite-root is omitted.
   TENSILE_PREBUILT_CLIENT Used if --prebuilt-client is omitted.
   TIMEOUT_SECS           Default: 0, meaning no timeout.
+  ROCJITSU_RUN_WRAPPER   Optional command array in ENV_FILE for numerical runs.
 EOF
 }
 
@@ -65,9 +66,10 @@ run_all=0
 case_filter=
 limit=0
 list_only=0
-tensilelite_root=${TENSILELITE_ROOT:-}
-prebuilt_client=${TENSILE_PREBUILT_CLIENT:-}
+tensilelite_root=
+prebuilt_client=
 tensile_options=()
+ROCJITSU_RUN_WRAPPER=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -143,6 +145,8 @@ export LC_ALL=C
 
 PYTHON=${PYTHON:-python}
 TIMEOUT_SECS=${TIMEOUT_SECS:-0}
+tensilelite_root=${tensilelite_root:-${TENSILELITE_ROOT:-}}
+prebuilt_client=${prebuilt_client:-${TENSILE_PREBUILT_CLIENT:-}}
 [[ "$TIMEOUT_SECS" =~ ^[0-9]+$ ]] || die "TIMEOUT_SECS must be an integer"
 
 if [[ -z "$tensilelite_root" ]]; then
@@ -155,9 +159,11 @@ if [[ -z "$tensilelite_root" ]]; then
     fi
   done
 fi
-[[ -n "$tensilelite_root" ]] || die "set TENSILELITE_ROOT or pass --tensilelite-root"
-tensilelite_root="$(cd "$tensilelite_root" && pwd)"
-[[ -d "$tensilelite_root/Tensile" ]] || die "not a TensileLite root: $tensilelite_root"
+if (( list_only == 0 )); then
+  [[ -n "$tensilelite_root" ]] || die "set TENSILELITE_ROOT or pass --tensilelite-root"
+  [[ -d "$tensilelite_root/Tensile" ]] || die "not a TensileLite root: $tensilelite_root"
+  tensilelite_root="$(cd "$tensilelite_root" && pwd)"
+fi
 
 if [[ "$mode" == numeric && -z "$prebuilt_client" ]]; then
   prebuilt_client="$tensilelite_root/build_tmp/tensilelite/client/tensilelite-client"
@@ -180,17 +186,17 @@ if [[ -z "$out_dir" ]]; then
 fi
 
 if (( list_only == 0 )); then
-  mkdir -p "$out_dir/logs"
+  mkdir -p "$out_dir/logs" || die "cannot create output directory: $out_dir"
+  out_dir="$(cd "$out_dir" && pwd)"
   results_csv="$out_dir/results.csv"
   printf 'case_id,config,mode,status,elapsed_s,returncode,output_dir,log\n' > "$results_csv"
 else
   results_csv=
 fi
 
-export PYTHONPATH="$tensilelite_root:${PYTHONPATH:-}"
-
 if (( list_only == 0 )); then
-  "$PYTHON" - <<'PY' >/dev/null
+  export PYTHONPATH="$tensilelite_root:${PYTHONPATH:-}"
+  "$PYTHON" - <<'PY' >/dev/null || die "cannot import Tensile from $tensilelite_root"
 from Tensile import Tensile as tensile_mod
 assert tensile_mod
 PY
@@ -238,6 +244,10 @@ run_case() {
   fi
 
   mkdir -p "$case_out"
+  local command=("$PYTHON" -c 'import sys; from Tensile import Tensile as tensile_mod; tensile_mod.Tensile(sys.argv[1:])' "${args[@]}")
+  if [[ "$mode" == numeric ]]; then
+    command=("${ROCJITSU_RUN_WRAPPER[@]}" "${command[@]}")
+  fi
   {
     printf 'ENV_FILE: %q\n' "$env_file"
     printf 'TENSILELITE_ROOT: %q\n' "$tensilelite_root"
@@ -246,7 +256,7 @@ run_case() {
     fi
     printf 'MODE: %s\n' "$mode"
     printf 'COMMAND: '
-    quote_command "$PYTHON" -c 'import sys; from Tensile import Tensile as tensile_mod; tensile_mod.Tensile(sys.argv[1:])' "${args[@]}"
+    quote_command "${command[@]}"
     printf '\n\n'
   } > "$log"
 
@@ -254,14 +264,9 @@ run_case() {
   local start_ns end_ns elapsed_ms elapsed_s rc status
   start_ns=$(date +%s%N)
   if (( TIMEOUT_SECS > 0 )); then
-    (cd "$case_out" && timeout --foreground "$TIMEOUT_SECS" "$PYTHON" -c \
-      'import sys; from Tensile import Tensile as tensile_mod; tensile_mod.Tensile(sys.argv[1:])' \
-      "${args[@]}") >> "$log" 2>&1
-  else
-    (cd "$case_out" && "$PYTHON" -c \
-      'import sys; from Tensile import Tensile as tensile_mod; tensile_mod.Tensile(sys.argv[1:])' \
-      "${args[@]}") >> "$log" 2>&1
+    command=(timeout --kill-after=5s "$TIMEOUT_SECS" "${command[@]}")
   fi
+  (cd "$case_out" && "${command[@]}") >> "$log" 2>&1
   rc=$?
   end_ns=$(date +%s%N)
   elapsed_ms=$(((end_ns - start_ns) / 1000000))
