@@ -116,9 +116,13 @@ by the [systems companion](https://github.com/ROCm/rocm-systems/pull/12583).
 It also uses a 1-XCD/4-CU topology and is used for gfx942 race qualification.
 
 The `rocjitsu` on `PATH` must include the race plugin changes from
-[rocm-systems#15689](https://github.com/ROCm/rocm-systems/pull/15689).
-Older builds report only the first read in `VmemRaceTest.no_wait_race`, even
-with `wait_checking=on`. With `ROCM_SYSTEMS` pointing to the matching checkout,
+[rocm-systems#15689](https://github.com/ROCm/rocm-systems/pull/15689) and
+[rocm-systems#17461](https://github.com/ROCm/rocm-systems/pull/17461).
+Builds without the first report only the first read in
+`VmemRaceTest.no_wait_race`, even with `wait_checking=on`. Builds without the
+second detect the race in cases such as `neighbour_slot_write_in_flight_race`,
+on every target, and still fail them, because the report lacks the line that
+names the barrier. With `ROCM_SYSTEMS` pointing to the matching checkout,
 run the gfx950 suite with
 
 ```bash
