@@ -105,3 +105,26 @@ inputs with `ctest --test-dir "$BUILD/tests/system-cts" -LE workload --output-on
 Pytest writes a verbose log per case under `.pytest-artifacts/system-cts/gfx1250`.
 Set `ROCJITSU_CTS_LOG_DIR` to a short absolute path to collect raw guest,
 server and rank outputs and the pod result JSON.
+
+## Stock-driver PCI unbind and reprobe
+
+Run the strict `GuestRebind` conformance case independently of the passing CI
+matrix. It exercises both GPUs, unbinds one function through the guest's PCI
+driver sysfs interface, checks that its DRM nodes disappear while the other GPU
+stays bound, and binds it again. A fresh HIP process verifies data on both
+functions. The case fails on a guest log containing `WARNING:`, `Oops:` or
+`Kernel panic`, a failed probe or workload, or the five-minute host timeout.
+
+```sh
+python3 "$CORPUS/corpus/system-cts/run_workload.py" GuestRebind \
+  --source "$ROCJITSU" --rocjitsu "$BUILD/tools/rocjitsu/rocjitsu" \
+  --rank "$BUILD/tests/hip_rccl_gfx1250_test" --guest-inputs "$GUEST_WORK/images/inputs.json"
+```
+
+The pinned `amdgpu-31.50` module issues `amdgpu_buddy_fini` warnings during
+removal even when the function has had no userspace clients. Its direct-load
+SDMA teardown clears the per-instance firmware buffer handles before freeing
+them. A successful post-reprobe HIP run still leaves this case failing. Rebuild
+the peer initramfs after updating the corpus so it includes the rebind step.
+[Pinned SDMA teardown](https://github.com/ROCm/amdgpu/blob/48f2f4486a8dc6122195fa8755b6a1a6ee2ad3e2/drivers/gpu/drm/amd/amdgpu/sdma_v7_1.c#L1350)
+[Instance cleanup](https://github.com/ROCm/amdgpu/blob/48f2f4486a8dc6122195fa8755b6a1a6ee2ad3e2/drivers/gpu/drm/amd/amdgpu/amdgpu_sdma.c#L188)

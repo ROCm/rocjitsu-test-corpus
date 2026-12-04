@@ -107,6 +107,7 @@ def main():
             "Network",
             "EmulatedPod",
             "GuestPeer",
+            "GuestRebind",
             "GuestRecovery",
             "GuestLimitedVram",
             "GuestNetwork",
@@ -196,13 +197,16 @@ def main():
                     "--reject-log",
                     "Kernel panic",
                 ]
-            elif args.case in ("GuestPeer", "GuestRecovery"):
+            elif args.case in ("GuestPeer", "GuestRebind", "GuestRecovery"):
                 recovery = args.case == "GuestRecovery"
                 driver_args = (
                     "amdgpu.gpu_recovery=1 amdgpu.dpm=1 amdgpu.ip_block_mask=0x7f rocjitsu.recovery=1"
                     if recovery
                     else "amdgpu.gpu_recovery=0 amdgpu.ip_block_mask=0x3f"
                 )
+                vm_mode = 0 if args.case == "GuestPeer" else 3
+                if args.case == "GuestRebind":
+                    driver_args += " rocjitsu.rebind=1"
                 command = [
                     guest_launcher,
                     "--node",
@@ -224,10 +228,14 @@ def main():
                     "--fabric-effect-trace",
                     "--append",
                     "console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=2 amdgpu.emu_mode=1 "
-                    f"amdgpu.fw_load_type=0 amdgpu.vm_update_mode={3 if recovery else 0} amdgpu.vramlimit=1024 "
+                    f"amdgpu.fw_load_type=0 amdgpu.vm_update_mode={vm_mode} amdgpu.vramlimit=1024 "
                     + driver_args,
                     "--expect-log",
-                    "guest: recovery PASS" if recovery else "guest: owner-peer-refetch PASS",
+                    {
+                        "GuestPeer": "guest: owner-peer-refetch PASS",
+                        "GuestRebind": "guest: rebind workloads complete",
+                        "GuestRecovery": "guest: recovery PASS",
+                    }[args.case],
                     "--expect-log",
                     "fresh=0x2468ace0 expected_old=0x13579bdf expected_new=0x2468ace0 result=PASS",
                     "--reject-log",
@@ -235,6 +243,8 @@ def main():
                     "--reject-log",
                     "Kernel panic",
                 ]
+                if args.case == "GuestRebind":
+                    command.extend(["--reject-log", "WARNING:", "--reject-log", "Oops:"])
             else:
                 provenance = [
                     key for key in ("driver_source", "driver_package") if key in inputs
@@ -268,17 +278,22 @@ def main():
                     command.append("--network-only")
                 # Deliver cancellation directly to the controller that owns the guests.
                 os.execv(sys.executable, [sys.executable, *command, *common])
-    subprocess.run([sys.executable, *command, *common], cwd=source, check=True)
-    if args.case in ("GuestPeer", "GuestRecovery"):
+    invocation = [sys.executable, *command, *common]
+    if args.case == "GuestRebind":
+        # A driver stuck inside bind can also block guest poweroff. Let the
+        # launcher's SIGTERM handler reap QEMU and its VFIO server on timeout.
+        invocation = ["timeout", "--kill-after=20s", "300s", *invocation]
+    subprocess.run(invocation, cwd=source, check=True)
+    if args.case in ("GuestPeer", "GuestRebind", "GuestRecovery"):
         if args.case == "GuestRecovery":
             check_recovery(output)
-        else:
+        elif args.case == "GuestPeer":
             guest = (output / "guest.log").read_text(errors="replace")
             copies = re.findall(r"^guest: SDMA page-table copies observed=(\d+)$", guest, re.M)
             if len(copies) != 1 or int(copies[0]) == 0:
                 raise RuntimeError(f"Missing a positive SDMA page-table copy count in {output}/guest.log")
         log = (output / "server.log").read_text()
-        check_peer_reads(output, log, runs=2 if args.case == "GuestRecovery" else 1)
+        check_peer_reads(output, log, runs=1 if args.case == "GuestPeer" else 2)
         if not re.search(
             r"committed fabric effect request=\d+ 1251 -> 1250: "
             r"op=write, backing_id=[1-9]\d*, offset=\d+, bytes=4\b",
