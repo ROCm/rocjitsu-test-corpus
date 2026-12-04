@@ -41,7 +41,7 @@ foreach(node RANGE 0 3)
     set_tests_properties(SystemCTS.FourNodeMI455X.node${node} PROPERTIES
                          LABELS "system-cts;workload;four-node" RUN_SERIAL TRUE TIMEOUT 60)
 endforeach()
-foreach(workload IN ITEMS Network EmulatedPod GuestPeer GuestNetwork GuestPod)
+foreach(workload IN ITEMS Network EmulatedPod GuestPeer GuestRecovery GuestNetwork GuestPod)
     set(guest_args "")
     if(workload MATCHES "^Guest" AND ROCJITSU_CTS_GUEST_INPUTS)
         set(guest_args --guest-inputs "${ROCJITSU_CTS_GUEST_INPUTS}")

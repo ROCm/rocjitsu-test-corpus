@@ -14,37 +14,76 @@ import sys
 import tempfile
 
 
-def check_peer_reads(output, server):
+def check_peer_reads(output, server, runs=1):
     guest = (output / "guest.log").read_text(errors="replace")
     for requester, owner in ((0, 1), (1, 0)):
         addresses = re.findall(
             rf"peer-read: requester={requester} owner={owner} first=(0x[0-9a-f]+) result=PASS",
             guest,
         )
-        if len(addresses) != 1:
-            raise RuntimeError(f"Missing unique passing peer read {requester}->{owner} in {output}")
-        first = int(addresses[0], 16)
-        if first % 4096 != 4088:
-            raise RuntimeError(f"First peer read at {first:#x} does not straddle a page boundary")
-        # Each scalar load must reach the owner at its guest GPU virtual address.
-        expected = [(first + page + offset, 4) for page in (0, 4096) for offset in (0, 4, 8, 12)]
+        if len(addresses) != runs:
+            raise RuntimeError(f"Expected {runs} passing peer reads {requester}->{owner} in {output}")
+        expected = []
+        for address in addresses:
+            first = int(address, 16)
+            if first % 4096 != 4088:
+                raise RuntimeError(f"First peer read at {first:#x} does not straddle a page boundary")
+            expected.extend(
+                (first + page + offset, 4) for page in (0, 4096) for offset in (0, 4, 8, 12)
+            )
         traced = re.findall(
             rf"vfu: committed fabric effect request=\d+ {1250 + requester} -> {1250 + owner}: "
             r"op=read, backing_id=[1-9]\d*, offset=\d+, bytes=(\d+), "
             r"map_id=[1-9]\d*, gpu_va=(0x[0-9a-f]+),",
             server,
         )
-        if sorted((int(address, 16), int(size)) for size, address in traced) != expected:
+        if sorted((int(address, 16), int(size)) for size, address in traced) != sorted(expected):
             raise RuntimeError(
-                f"Peer read {requester}->{owner}: expected eight four-byte reads at "
-                f"{first:#x} and {first + 4096:#x}, trace has {traced} in {output}/server.log"
+                f"Peer read {requester}->{owner}: expected {expected}, "
+                f"trace has {traced} in {output}/server.log"
             )
+
+
+def check_recovery(output):
+    console = (output / "guest.log").read_text(errors="replace")
+    # The real driver names its PCI function in every reset message. Require the
+    # user-initiated full reset and success between the two independent HIP runs.
+    target = re.search(
+        r"^guest: recovery request ([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7])$",
+        console,
+        re.MULTILINE,
+    )
+    if not target:
+        raise RuntimeError(f"Missing recovery target in {output}/guest.log")
+    driver = "amdgpu " + re.escape(target[1]) + ": "
+    hip_result = (
+        r"^owner-peer-refetch: first=0x13579bdf hit=0x13579bdf fresh=0x2468ace0 "
+        r"expected_old=0x13579bdf expected_new=0x2468ace0 result=PASS$"
+    )
+    steps = (
+        r"^guest: recovery before$",
+        hip_result,
+        re.escape(target[0]),
+        driver + r"GPU reset begin!\. Source: +5$",
+        driver + r"MODE2 reset$",
+        driver + r"GPU reset\([1-9]\d*\) succeeded!$",
+        r"^guest: recovery status 0$",
+        r"^guest: recovery after$",
+        hip_result,
+        r"^guest: recovery PASS$",
+    )
+    for step in steps:
+        match = re.search(step, console, re.MULTILINE)
+        if not match:
+            raise RuntimeError(f"Missing recovery step {step!r} in {output}/guest.log")
+        console = console[match.end():]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "case", choices=("Network", "EmulatedPod", "GuestPeer", "GuestNetwork", "GuestPod")
+        "case",
+        choices=("Network", "EmulatedPod", "GuestPeer", "GuestRecovery", "GuestNetwork", "GuestPod"),
     )
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--rocjitsu", type=Path, required=True)
@@ -98,7 +137,13 @@ def main():
                 return (manifest.parent / inputs[name]).resolve(strict=True)
 
             common += ["--qemu", artifact("qemu"), "--kernel", artifact("kernel")]
-            if args.case == "GuestPeer":
+            if args.case in ("GuestPeer", "GuestRecovery"):
+                recovery = args.case == "GuestRecovery"
+                driver_args = (
+                    "amdgpu.gpu_recovery=1 amdgpu.dpm=1 amdgpu.ip_block_mask=0x7f rocjitsu.recovery=1"
+                    if recovery
+                    else "amdgpu.gpu_recovery=0 amdgpu.ip_block_mask=0x3f"
+                )
                 command = [
                     guest_launcher,
                     "--node",
@@ -120,10 +165,10 @@ def main():
                     "--fabric-effect-trace",
                     "--append",
                     "console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=2 amdgpu.emu_mode=1 "
-                    "amdgpu.fw_load_type=0 amdgpu.vm_update_mode=3 amdgpu.gpu_recovery=0 "
-                    "amdgpu.vramlimit=1024 amdgpu.ip_block_mask=0x3f",
+                    "amdgpu.fw_load_type=0 amdgpu.vm_update_mode=3 amdgpu.vramlimit=1024 "
+                    + driver_args,
                     "--expect-log",
-                    "guest: owner-peer-refetch PASS",
+                    "guest: recovery PASS" if recovery else "guest: owner-peer-refetch PASS",
                     "--expect-log",
                     "fresh=0x2468ace0 expected_old=0x13579bdf expected_new=0x2468ace0 result=PASS",
                     "--reject-log",
@@ -165,9 +210,11 @@ def main():
                 # Deliver cancellation directly to the controller that owns the guests.
                 os.execv(sys.executable, [sys.executable, *command, *common])
     subprocess.run([sys.executable, *command, *common], cwd=source, check=True)
-    if args.case == "GuestPeer":
+    if args.case in ("GuestPeer", "GuestRecovery"):
+        if args.case == "GuestRecovery":
+            check_recovery(output)
         log = (output / "server.log").read_text()
-        check_peer_reads(output, log)
+        check_peer_reads(output, log, runs=2 if args.case == "GuestRecovery" else 1)
         if not re.search(
             r"committed fabric effect request=\d+ 1251 -> 1250: "
             r"op=write, backing_id=[1-9]\d*, offset=\d+, bytes=4\b",
