@@ -37,9 +37,8 @@ fi
 # Execute the gfx1250 probe directly. Older ROCr wheels use the disable switch.
 export HSA_HOTSWAP_DISABLE=1 HSA_HOTSWAP_ENABLE=0
 export LD_LIBRARY_PATH=/opt/rocm/lib:/opt/rocm/core-7.14/lib:/opt/rocm/core-7.14/lib/llvm/lib:/opt/rocm/core-7.14/lib/rocm_sysdeps/lib
-# The GFX1250 PCI profile puts vector zero in BAR4 and IH_RB_WPTR in BAR5.
-# Mask the MSI-X table entry that QEMU exposes and have the stock driver's
-# debugfs IB self-test generate a completion on that same function.
+# Locate the MSI-X table and PBA through the same PCI capability the driver
+# enumerates. IH_RB_WPTR is the gfx1250 register in BAR5.
 check_masked_msix() (
   device=/sys/bus/pci/devices/$1
   set -- "$device"/msi_irqs/*
@@ -49,9 +48,28 @@ check_masked_msix() (
   irq_count() {
     awk -F, '{sum=0; for (i=1; i<=NF; i++) sum+=$i; print sum}' "/sys/kernel/irq/$irq/per_cpu_count"
   }
-  bar4=$(awk 'NR==5 {print $1}' "$device/resource")
+  config_read() {
+    od -An -t "u$2" -j "$1" -N "$2" "$device/config" | awk '{print $1}'
+  }
+  cap=$(config_read 52 1)
+  for i in $(seq 1 48); do
+    [ "$cap" -ge 64 ] && [ "$cap" -le 252 ] && [ $((cap & 3)) -eq 0 ] || return 1
+    [ "$(config_read "$cap" 1)" -ne 17 ] || break
+    cap=$(config_read $((cap + 1)) 1)
+  done
+  [ "$(config_read "$cap" 1)" -eq 17 ] || return 1
+  msix_region() {
+    descriptor=$(config_read $((cap + $1)) 4)
+    bir=$((descriptor & 7))
+    [ "$bir" -lt 6 ] || return 1
+    start=$(awk -v row=$((bir + 1)) 'NR == row {print $1}' "$device/resource")
+    [ $((start)) -ne 0 ] || return 1
+    echo $((start + (descriptor & ~7)))
+  }
+  table=$(msix_region 4)
+  pba_addr=$(msix_region 8)
   bar5=$(awk 'NR==6 {print $1}' "$device/resource")
-  control=$((bar4 + 12))
+  control=$((table + 12))
   wptr=$((bar5 + 0x4488))
   saved=$(devmem "$control" 32)
   [ $((saved & 1)) -eq 0 ]
@@ -59,6 +77,8 @@ check_masked_msix() (
   devmem "$control" 32 $((saved | 1))
   mask=$(devmem "$control" 32)
   [ $((mask & 1)) -eq 1 ]
+  initial_pba=$(devmem "$pba_addr" 32)
+  [ $((initial_pba & 1)) -eq 0 ]
   before=$(irq_count)
   first=$(devmem "$wptr" 32)
   # Order both probe markers with the driver's fence warnings in the kernel log.
@@ -76,23 +96,22 @@ check_masked_msix() (
   sleep 0.1
   held=$(irq_count)
   [ "$held" -eq "$before" ]
-  pba=$(devmem $((bar4 + 4096)) 32)
-  case " $(cat /proc/cmdline) " in
-    *" rocjitsu.require_msix_pba=1 "*)
-      for i in $(seq 1 10); do
-        [ $((pba & 1)) -eq 0 ] || break
-        sleep 0.05
-        pba=$(devmem $((bar4 + 4096)) 32)
-      done
-      held=$(irq_count)
-      [ "$held" -eq "$before" ]
-      echo "guest: checked pending bit on masked vector zero"
-      ;;
-  esac
+  pba=$(devmem "$pba_addr" 32)
+  for i in $(seq 1 10); do
+    [ $((pba & 1)) -eq 0 ] || break
+    sleep 0.05
+    pba=$(devmem "$pba_addr" 32)
+  done
+  held=$(irq_count)
+  [ "$held" -eq "$before" ]
+  [ $((pba & 1)) -ne 0 ]
+  echo "guest: checked pending bit on masked vector zero"
   devmem "$control" 32 "$saved"
   wait "$probe"
   cat /tmp/recovery-ib.log
   grep -Fxq 'ib ring tests passed.' /tmp/recovery-ib.log
+  cleared_pba=$(devmem "$pba_addr" 32)
+  [ $((cleared_pba & 1)) -eq 0 ]
   after=$(irq_count)
   [ "$after" -gt "$held" ]
   echo "<5>guest: recovery msix ${device##*/} wptr=$first->$last irq=$before,$held,$after pba=$pba" > /dev/kmsg

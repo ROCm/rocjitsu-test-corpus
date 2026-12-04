@@ -44,7 +44,7 @@ def check_peer_reads(output, server, runs=1):
             )
 
 
-def check_recovery(output, require_pba):
+def check_recovery(output):
     console = (output / "guest.log").read_text(errors="replace")
     # The real driver names its PCI function in every reset message. Require the
     # user-initiated full reset and success between the two independent HIP runs.
@@ -66,7 +66,7 @@ def check_recovery(output, require_pba):
     first, last, before, held, after, pba = (int(value, 0) for value in masked.groups())
     if first == last or before != held or after <= held:
         raise RuntimeError(f"Expected IRQ suppression then delivery: {masked[0]} in {output}")
-    if require_pba and pba != 1:
+    if pba != 1:
         raise RuntimeError(
             f"Expected only MSI-X vector zero pending on {target[1]}, read PBA={pba:#x}"
         )
@@ -123,14 +123,7 @@ def main():
     parser.add_argument("--rocjitsu", type=Path, required=True)
     parser.add_argument("--rank", type=Path)
     parser.add_argument("--guest-inputs", type=Path)
-    parser.add_argument(
-        "--require-msix-pba",
-        action="store_true",
-        help="require the guest-visible pending bit during the GuestRecovery mask check",
-    )
     args = parser.parse_args()
-    if args.require_msix_pba and args.case != "GuestRecovery":
-        parser.error("--require-msix-pba applies to GuestRecovery")
     if args.case in ("Network", "EmulatedPod", "GuestNetwork", "GuestPod"):
         if not args.rank:
             parser.error(f"{args.case} requires --rank from the corpus RCCL build")
@@ -222,8 +215,6 @@ def main():
                     if recovery
                     else "amdgpu.gpu_recovery=0 amdgpu.ip_block_mask=0x3f"
                 )
-                if args.require_msix_pba:
-                    driver_args += " rocjitsu.require_msix_pba=1"
                 vm_mode = 0 if args.case == "GuestPeer" else 3
                 if args.case == "GuestRebind":
                     driver_args += " rocjitsu.rebind=1"
@@ -263,7 +254,7 @@ def main():
                     "--reject-log",
                     "Kernel panic",
                 ]
-                if args.require_msix_pba:
+                if recovery:
                     command.extend(["--expect-log", "guest: checked pending bit on masked vector zero"])
                 if args.case == "GuestRebind":
                     command.extend(["--reject-log", "WARNING:", "--reject-log", "Oops:"])
@@ -308,7 +299,7 @@ def main():
     subprocess.run(invocation, check=True)
     if args.case in ("GuestPeer", "GuestRebind", "GuestRecovery"):
         if args.case == "GuestRecovery":
-            check_recovery(output, args.require_msix_pba)
+            check_recovery(output)
         elif args.case == "GuestPeer":
             guest = (output / "guest.log").read_text(errors="replace")
             copies = re.findall(r"^guest: SDMA page-table copies observed=(\d+)$", guest, re.M)

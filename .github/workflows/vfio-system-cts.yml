@@ -23,6 +23,10 @@ on:
       - "requirements.txt"
       - "conftest.py"
   workflow_dispatch:
+    inputs:
+      rocm_systems_ref:
+        description: "Simulator branch, tag, or SHA in ROCm/rocm-systems"
+        default: "develop"
 
 permissions:
   contents: read
@@ -59,8 +63,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           repository: ROCm/rocm-systems
-          # Track develop again once it supports this suite.
-          ref: f63c79e9c7a62c85db5f243653c7d5b79881798f
+          ref: ${{ github.event.inputs.rocm_systems_ref || 'develop' }}
           path: rocm-systems
           persist-credentials: false
           sparse-checkout: |

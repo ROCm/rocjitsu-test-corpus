@@ -42,7 +42,7 @@ class RecoveryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             (output / "guest.log").write_text("\n".join(records))
-            run_workload.check_recovery(output, require_pba=True)
+            run_workload.check_recovery(output)
 
     def test_later_irq_cannot_hide_fence_fallback(self):
         warning = f"[ 15.62] amdgpu {GPU}: Fence fallback timer expired on ring sdma0.0"
