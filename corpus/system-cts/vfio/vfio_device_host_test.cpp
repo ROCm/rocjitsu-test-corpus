@@ -5,30 +5,31 @@
 
 #include "embedded_schema.h"
 #include "rocjitsu/config/config_loader.h"
-#include "rocjitsu/isa/arch/amdgpu/generated/cdna5/builders.h"
-#include "rocjitsu/isa/arch/amdgpu/generated/cdna5/opcodes.h"
-#include "rocjitsu/isa/arch/amdgpu/shared/scalar_operand_resolve.h"
-#include "rocjitsu/vm/amdgpu/command_processor.h"
-#include "rocjitsu/vm/amdgpu/compute_unit.h"
+#include "rocjitsu/config/kfd_device_config.h"
+#include "rocjitsu/config/pci_device_config.h"
+#include "rocjitsu/config/system_graph.h"
+#include "rocjitsu/vm/amdgpu/gpu_vm.h"
+#include "rocjitsu/vm/amdgpu/gpu_vm_access.h"
 #include "rocjitsu/vm/amdgpu/pci/bar_access_trace.h"
 #include "rocjitsu/vm/amdgpu/pci/gpu_pci_device.h"
 #include "rocjitsu/vm/amdgpu/pci/gpu_pci_device_spec.h"
+#include "rocjitsu/vm/amdgpu/pci/interrupt_ring.h"
 #include "rocjitsu/vm/amdgpu/pci/ip_block_model.h"
 #include "rocjitsu/vm/amdgpu/pci/mmio_registers.h"
 #include "rocjitsu/vm/amdgpu/pci/physical_memory_access.h"
 #include "rocjitsu/vm/amdgpu/pci/register_symbols.h"
 #include "rocjitsu/vm/amdgpu/pci/scratch_pci_device.h"
-#include "rocjitsu/vm/amdgpu/xcd.h"
 #include "rocjitsu/vm/peer_memory_fabric.h"
-#include "rocjitsu/vm/soc.h"
-#include "rocjitsu/vm/topology_assembly.h"
-#include "rocjitsu/vm/virtual_machine.h"
 #include "rocjitsu/vmm/vfu/vfio_device_host.h"
 #include "rocjitsu/vmm/vfu/vfio_server.h"
 #include "rocjitsu/vmm/vfu/vfio_target_grants.h"
 #include "util/diagnostic.h"
+#include "util/result.h"
 #include "vfio_user_client.h"
 
+#include "simdojo/components/pci_device.h"
+#include "simdojo/sim/component.h"
+#include "simdojo/sim/exec_mode.h"
 #include "simdojo/sim/simulation.h"
 #include "simdojo/sim/topology.h"
 
@@ -61,7 +62,6 @@ extern "C" {
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -70,14 +70,18 @@ extern "C" {
 #include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <future>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <utility>
