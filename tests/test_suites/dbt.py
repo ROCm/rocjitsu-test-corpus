@@ -69,7 +69,7 @@ def add_pytest_options(parser) -> None:
         default=None,
         help=(
             "Path to rj_dbt_translate for the dbt suite. Defaults to "
-            "RJ_DBT_TRANSLATE, ROCJITSU_BUILD_DIR/tools/rj_dbt_translate, or PATH."
+            "RJ_DBT_TRANSLATE, PATH, then an existing rocjitsu build directory."
         ),
     )
     parser.addoption(
@@ -668,34 +668,27 @@ def _resolve_corpus_root(value: str | Path | None) -> Path:
 
 
 def _resolve_translator(value: str | Path | None) -> Path:
+    if value == "":
+        raise ValueError("--dbt-translator must not be empty")
     selected = value or os.getenv("RJ_DBT_TRANSLATE")
-    candidates: list[Path] = []
     if selected:
-        selected_path = Path(selected)
-        if selected_path.parent == Path("."):
-            resolved_on_path = shutil.which(str(selected))
-            if resolved_on_path:
-                candidates.append(Path(resolved_on_path))
-        if not selected_path.is_absolute():
-            selected_path = REPO_ROOT / selected_path
-        candidates.append(selected_path)
+        found = shutil.which(str(selected))
+        candidate = Path(found) if found else REPO_ROOT / selected
+    else:
+        installed = shutil.which("rj_dbt_translate")
+        if installed:
+            return Path(installed).resolve()
+        build_directory = os.getenv("ROCJITSU_BUILD_DIR") or os.getenv("ROCJITSU_BUILD")
+        if not build_directory:
+            raise ValueError(
+                "could not find rj_dbt_translate on PATH; pass --dbt-translator "
+                "or set RJ_DBT_TRANSLATE"
+            )
+        candidate = Path(build_directory) / "tools" / "rj_dbt_translate"
 
-    build_directory = os.getenv("ROCJITSU_BUILD_DIR") or os.getenv("ROCJITSU_BUILD")
-    if build_directory:
-        candidates.append(Path(build_directory) / "tools" / "rj_dbt_translate")
-    resolved_on_path = shutil.which("rj_dbt_translate")
-    if resolved_on_path:
-        candidates.append(Path(resolved_on_path))
-
-    for candidate in candidates:
-        resolved = candidate.resolve()
-        if resolved.is_file() and os.access(resolved, os.X_OK):
-            return resolved
-    shown = ", ".join(str(candidate) for candidate in candidates) or "<none>"
-    raise ValueError(
-        "could not find an executable rj_dbt_translate; pass --dbt-translator "
-        f"or set RJ_DBT_TRANSLATE/ROCJITSU_BUILD_DIR (checked: {shown})"
-    )
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return candidate.resolve()
+    raise ValueError(f"DBT translator is not executable: {candidate}")
 
 
 def _resolve_llvm_objdump(
