@@ -119,10 +119,30 @@ case " $(cat /proc/cmdline) " in
     exit 0
     ;;
 esac
-if /bin/busybox timeout -s TERM -k 10 300 \
-  /opt/rocjitsu/bin/hip_owner_peer_refetch; then
-  echo "guest: owner-peer-refetch PASS"
-else
-  echo "guest: owner-peer-refetch FAIL"
+vm_mode=$(cat /sys/module/amdgpu/parameters/vm_update_mode)
+trace=/sys/kernel/tracing
+if [ "$vm_mode" = 0 ]; then
+  mount -t tracefs tracefs "$trace"
+  # Only the driver's SDMA VM backend emits copy_ptes. The CPU backend
+  # also emits set_ptes, so that event cannot identify the update path.
+  echo 1 > "$trace/events/amdgpu/amdgpu_vm_copy_ptes/enable"
+  echo > "$trace/trace"
 fi
+if ! /bin/busybox timeout -s TERM -k 10 300 \
+  /opt/rocjitsu/bin/hip_owner_peer_refetch; then
+  echo "guest: owner-peer-refetch FAIL"
+  poweroff -f
+  exit 1
+fi
+if [ "$vm_mode" = 0 ]; then
+  echo 0 > "$trace/events/amdgpu/amdgpu_vm_copy_ptes/enable"
+  copies=$(grep -c 'amdgpu_vm_copy_ptes:' "$trace/trace") || copies=0
+  if [ "$copies" -eq 0 ]; then
+    echo "guest: owner-peer-refetch FAIL: no SDMA page-table copies"
+    poweroff -f
+    exit 1
+  fi
+  echo "guest: SDMA page-table copies observed=$copies"
+fi
+echo "guest: owner-peer-refetch PASS"
 poweroff -f

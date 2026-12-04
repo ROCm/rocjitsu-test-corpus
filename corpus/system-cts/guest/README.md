@@ -240,12 +240,15 @@ python3 scripts/run-vfio-guest.py \
   --node node0 --socket /tmp/refetch-vfio/gpu0.sock \
   --socket /tmp/refetch-vfio/gpu1.sock \
   --output /tmp/refetch-vfio --accel tcg --memory 12G \
-  --append 'console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=2 amdgpu.emu_mode=1 amdgpu.fw_load_type=0 amdgpu.vm_update_mode=3 amdgpu.gpu_recovery=0 amdgpu.vramlimit=1024 amdgpu.ip_block_mask=0x3f' \
+  --append 'console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=2 amdgpu.emu_mode=1 amdgpu.fw_load_type=0 amdgpu.vm_update_mode=0 amdgpu.gpu_recovery=0 amdgpu.vramlimit=1024 amdgpu.ip_block_mask=0x3f' \
   --expect-log 'guest: owner-peer-refetch PASS' \
+  --expect-log 'guest: SDMA page-table copies observed=' \
   --reject-log 'guest: owner-peer-refetch FAIL'
 ```
 
-Use a fresh, short `--output` path. The owner probe uses three ordinary
+Use a fresh, short `--output` path. With GPU page-table updates selected, the
+guest requires a positive count of the driver's `amdgpu_vm_copy_ptes` trace
+events during the peer workload. The owner probe uses three ordinary
 `global_load_b32` instructions without a system scope cache modifier and no
 owner-side invalidate. The separate ready/done pages use system scope traffic
 for ordering. The probe reports the first cached owner value, its repeated
