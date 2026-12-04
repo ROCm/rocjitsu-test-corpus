@@ -521,6 +521,37 @@ TEST(RaceLogBarrierTest, NoBarrierCannotBeCombinedWithABarrierToExpect) {
   }
 }
 
+// Every alternative is checked before any is matched, so a mistake in one is
+// reported whichever alternative the report matches and in either order.
+TEST(RaceLogBarrierTest, RejectsAnInvalidAlternativeBesideOneThatMatches) {
+  const std::vector<RaceRecord> records = validRaceRecords();
+  const RaceExpectation matching{.type = "VGPR", .no_barrier = true};
+  ASSERT_TRUE(matchRaceExpectation(records, matching).ok());
+  const RaceExpectation contradictory{.type = "LDS", .barrier_wave = 0, .no_barrier = true};
+  const RaceExpectation bad_wave{.type = "LDS", .barrier_wave = -2};
+
+  const RaceExpectation contradictory_last[] = {matching, contradictory};
+  RaceExpectationMatchResult matched = matchAnyRaceExpectation(records, contradictory_last);
+  ASSERT_EQ(matched.errors.size(), 1u);
+  EXPECT_EQ(matched.errors.front(), "alternative 2 is invalid: expectation sets no_barrier "
+                                    "together with a barrier to expect");
+
+  const RaceExpectation contradictory_first[] = {contradictory, matching};
+  matched = matchAnyRaceExpectation(records, contradictory_first);
+  ASSERT_EQ(matched.errors.size(), 1u);
+  EXPECT_EQ(matched.errors.front(), "alternative 1 is invalid: expectation sets no_barrier "
+                                    "together with a barrier to expect");
+
+  const RaceExpectation bad_wave_last[] = {matching, bad_wave};
+  matched = matchAnyRaceExpectation(records, bad_wave_last);
+  ASSERT_EQ(matched.errors.size(), 1u);
+  EXPECT_EQ(matched.errors.front(),
+            "alternative 2 is invalid: barrier_wave must be a wave, or -1 for any");
+
+  const RaceExpectation valid_pair[] = {matching, {.type = "LDS", .no_barrier = true}};
+  EXPECT_TRUE(matchAnyRaceExpectation(records, valid_pair).ok());
+}
+
 // A negative wave other than -1, which means any, is a mistake in the
 // expectation, not a wave to leave unchecked.
 TEST(RaceLogBarrierTest, RejectsAnInvalidBarrierWave) {

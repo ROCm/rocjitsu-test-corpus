@@ -518,6 +518,16 @@ matchAnyRaceExpectation(const std::vector<RaceRecord> &records,
                         std::span<const RaceExpectation> alternatives) {
   if (alternatives.empty())
     return RaceExpectationMatchResult{.errors = {"no race expectations to match"}};
+  // A mistake in one alternative must not hide behind another that matches:
+  // which alternative the detector's report matches can depend on the order
+  // the waves run in.
+  for (std::size_t index = 0; index < alternatives.size(); ++index) {
+    if (std::optional<std::string> invalid =
+            detail::invalidBarrierExpectation(alternatives[index])) {
+      return RaceExpectationMatchResult{
+          .errors = {"alternative " + std::to_string(index + 1) + " is invalid: " + *invalid}};
+    }
+  }
   RaceExpectationMatchResult combined;
   for (std::size_t index = 0; index < alternatives.size(); ++index) {
     RaceExpectationMatchResult matched = matchRaceExpectation(records, alternatives[index]);
