@@ -82,6 +82,41 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def verify_guarded_copies(guest: str, node: int, bdfs: list[str]) -> None:
+    copies = list(re.finditer(r"^pod: node=\d+ copy_gpus=.*$", guest, re.M))
+    if (
+        len(copies) != 1
+        or copies[0][0] != f"pod: node={node} copy_gpus=2 rounds=4 result=PASS"
+    ):
+        raise GateError(f"node {node}: missing complete two-GPU round trips")
+
+    samples = {"before": {}, "after": {}}
+    for record in re.finditer(
+        rf"^pod: node={node} irq_phase=(before|after) "
+        r"bdf=(\S+) msix=(\d+) counts=(\d+(?:,\d+)*)$",
+        guest,
+        re.M,
+    ):
+        phase, bdf, irq, counts = record.groups()
+        if (phase == "before") != (record.start() < copies[0].start()):
+            raise GateError(f"node {node}: out-of-order {phase} IRQ sample for {bdf}")
+        if bdf in samples[phase]:
+            raise GateError(f"node {node}: duplicate {phase} IRQ sample for {bdf}")
+        samples[phase][bdf] = (int(irq), sum(map(int, counts.split(","))))
+    before, after = samples["before"], samples["after"]
+    vectors = {irq for irq, _ in before.values()}
+    if before.keys() != set(bdfs) or after.keys() != set(bdfs) or len(vectors) != 2:
+        raise GateError(
+            f"node {node}: expected distinct MSI-X vectors for {bdfs}, saw {samples}"
+        )
+    for bdf, (irq, initial) in before.items():
+        final_irq, final = after[bdf]
+        if final_irq != irq or final <= initial:
+            raise GateError(
+                f"node {node}: MSI-X delivery did not advance on {bdf} IRQ {irq}: {samples}"
+            )
+
+
 def guest_sections(
     path: Path,
     node: int,
@@ -131,9 +166,7 @@ def guest_sections(
     # RCCL prints the PCI address as hex without separators or leading zeros.
     bus_ids = tuple(int(bdf.replace(":", "").replace(".", ""), 16) for bdf in bdfs)
     if profile == MIXED_POD:
-        copies = re.findall(r"^pod: node=\d+ copy_gpus=.*$", clean, re.M)
-        if copies != [f"pod: node={node} copy_gpus=2 rounds=4 result=PASS"]:
-            raise GateError(f"node {node}: missing complete two-GPU round trips")
+        verify_guarded_copies(clean, node, bdfs)
     headers = list(RANK_HEADER.finditer(clean))
     sections = {}
     for index, header in enumerate(headers):

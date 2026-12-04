@@ -107,10 +107,25 @@ unset HIP_VISIBLE_DEVICES CUDA_VISIBLE_DEVICES GPU_DEVICE_ORDINAL HSA_VISIBLE_DE
 unset ROCR_VISIBLE_DEVICES
 
 if [ "$gpus" -eq 2 ]; then
+  report_gpu_irqs() {
+    phase=$1
+    for device in /sys/bus/pci/drivers/amdgpu/????:??:??.?; do
+      # The stock driver requests exactly one vector for each PCI function.
+      set -- "$device"/msi_irqs/*
+      [ "$#" -eq 1 ] && [ "$(cat "$1")" = msix ] || {
+        echo "pod: FATAL: expected one MSI-X vector for $device"; poweroff -f; exit 1;
+      }
+      irq=${1##*/}
+      counts=$(cat "/sys/kernel/irq/$irq/per_cpu_count")
+      echo "pod: node=$node irq_phase=$phase bdf=${device##*/} msix=$irq counts=$counts"
+    done
+  }
+  report_gpu_irqs before
   HSA_ENABLE_SDMA=1 GPU_FORCE_BLIT_COPY_SIZE=0 /bin/busybox timeout -s TERM -k 10 180 \
     /opt/rocjitsu/bin/hip_copy_roundtrip "$node" || {
     echo "pod: FATAL: node=$node guarded device copies failed"; poweroff -f; exit 1;
   }
+  report_gpu_irqs after
 fi
 
 rank_base=$((node * gpus))
