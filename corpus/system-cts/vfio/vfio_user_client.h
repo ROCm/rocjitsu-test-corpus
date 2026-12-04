@@ -55,16 +55,20 @@ public:
   /// @brief Ask how many vectors an interrupt index offers.
   /// @param[in] index VFIO interrupt index, e.g. VFIO_PCI_INTX_IRQ_INDEX.
   /// @param[out] count Vectors the server reports for it.
+  /// @param[out] flags Optional VFIO_IRQ_INFO_* flags supported by the index.
   /// @retval false The server refused the request.
-  [[nodiscard]] bool irq_info(uint32_t index, uint32_t &count);
+  [[nodiscard]] bool irq_info(uint32_t index, uint32_t &count, uint32_t *flags = nullptr);
 
   /// @brief Arm one vector of @p index to signal @p fd.
   /// @details The descriptor travels with the message, which is the only way
   /// the server can signal a client it shares no memory with.
   /// @param[in] index VFIO interrupt index, e.g. VFIO_PCI_MSIX_IRQ_INDEX.
-  /// @param[in] fd Eventfd the server should write to when it triggers.
+  /// @param[in] fd Eventfd to signal, or -1 to disconnect this vector.
   /// @retval false The server refused the request.
   [[nodiscard]] bool arm_irq(uint32_t index, int fd);
+
+  /// @brief Disconnect every eventfd on the index (DATA_NONE, TRIGGER, count zero).
+  [[nodiscard]] bool disable_irqs(uint32_t index);
 
   /// @brief Read the size and flags of one region.
   /// @param[in] region Region index.
@@ -108,6 +112,7 @@ public:
   [[nodiscard]] bool device_reset();
 
 private:
+  [[nodiscard]] bool set_irqs(uint32_t index, uint32_t flags, uint32_t count, int fd);
   [[nodiscard]] bool send(uint16_t command, std::span<const std::byte> payload, int fd);
   [[nodiscard]] bool receive(std::vector<std::byte> &payload);
   [[nodiscard]] bool request(uint16_t command, std::span<const std::byte> payload, int fd,

@@ -235,7 +235,7 @@ bool VfioUserClient::device_info(uint32_t &region_count, uint32_t &irq_count) {
   return true;
 }
 
-bool VfioUserClient::irq_info(uint32_t index, uint32_t &count) {
+bool VfioUserClient::irq_info(uint32_t index, uint32_t &count, uint32_t *flags) {
   vfio_irq_info request_body{};
   request_body.argsz = sizeof(request_body);
   request_body.index = index;
@@ -248,21 +248,33 @@ bool VfioUserClient::irq_info(uint32_t index, uint32_t &count) {
     return false;
   }
 
-  count = reinterpret_cast<const vfio_irq_info *>(reply.data())->count;
+  const auto *info = reinterpret_cast<const vfio_irq_info *>(reply.data());
+  count = info->count;
+  if (flags != nullptr) {
+    *flags = info->flags;
+  }
   return true;
 }
 
 bool VfioUserClient::arm_irq(uint32_t index, int fd) {
+  return set_irqs(index, VFIO_IRQ_SET_DATA_EVENTFD | VFIO_IRQ_SET_ACTION_TRIGGER, 1, fd);
+}
+
+bool VfioUserClient::disable_irqs(uint32_t index) {
+  return set_irqs(index, VFIO_IRQ_SET_DATA_NONE | VFIO_IRQ_SET_ACTION_TRIGGER, 0, -1);
+}
+
+bool VfioUserClient::set_irqs(uint32_t index, uint32_t flags, uint32_t count, int fd) {
   // The wire struct ends in a flexible array, which C++ will not let us nest or
   // instantiate, so the payload is built as bytes. One vector needs one
   // descriptor, and it rides in the message's control data rather than here.
   std::vector<std::byte> payload(sizeof(vfio_irq_set));
   auto *set = reinterpret_cast<vfio_irq_set *>(payload.data());
   set->argsz = static_cast<uint32_t>(payload.size());
-  set->flags = VFIO_IRQ_SET_DATA_EVENTFD | VFIO_IRQ_SET_ACTION_TRIGGER;
+  set->flags = flags;
   set->index = index;
   set->start = 0;
-  set->count = 1;
+  set->count = count;
 
   std::vector<std::byte> reply;
   return request(VFIO_USER_DEVICE_SET_IRQS, payload, fd, reply);

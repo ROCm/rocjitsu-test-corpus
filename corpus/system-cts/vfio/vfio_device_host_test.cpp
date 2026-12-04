@@ -2320,29 +2320,49 @@ TEST(VfioDeviceHostLifecycle, DeliversAMessageToTheVectorTheClientArmed) {
   }
   ASSERT_TRUE(attached);
 
-  const int signalled = ::eventfd(0, EFD_NONBLOCK);
-  ASSERT_GE(signalled, 0);
-  ASSERT_TRUE(client.arm_irq(VFIO_PCI_MSIX_IRQ_INDEX, signalled))
-      << "the server refused to arm the vector, so nothing could be delivered";
+  // vfio_enable_msix_no_vec() first supplies a vector with no eventfd.
+  // QEMU later replaces the trigger fd when switching delivery routes and
+  // clears the whole index on disable. Only the current fd may advance.
+  constexpr uint32_t kIndex = VFIO_PCI_MSIX_IRQ_INDEX;
+  uint32_t count = 0, flags = 0;
+  ASSERT_TRUE(client.irq_info(kIndex, count, &flags));
+  ASSERT_EQ(count, 1u);
+  ASSERT_NE(flags & VFIO_IRQ_INFO_EVENTFD, 0u);
+  ASSERT_TRUE(client.arm_irq(kIndex, -1));
+  EXPECT_FALSE(device.raise());
 
+  ScopedFd first(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC));
+  ScopedFd second(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC));
+  ASSERT_GE(first.get(), 0);
+  ASSERT_GE(second.get(), 0);
+  const auto expect_empty = [](const ScopedFd &event) {
+    eventfd_t value;
+    ASSERT_EQ(::eventfd_read(event.get(), &value), -1);
+    EXPECT_EQ(errno, EAGAIN);
+  };
+  const auto expect_one = [](const ScopedFd &event) {
+    eventfd_t value = 0;
+    ASSERT_EQ(::eventfd_read(event.get(), &value), 0);
+    EXPECT_EQ(value, 1u);
+  };
+  ASSERT_TRUE(client.arm_irq(kIndex, first.get()));
   ASSERT_TRUE(device.raise());
+  expect_one(first);
 
-  uint64_t count = 0;
-  bool delivered = false;
-  for (int attempt = 0; attempt < 200 && !delivered; ++attempt) {
-    delivered = ::read(signalled, &count, sizeof(count)) == sizeof(count);
-    if (!delivered) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-  }
-  EXPECT_TRUE(delivered) << "the device raised and the client's eventfd never moved";
-  EXPECT_EQ(count, 1u);
+  ASSERT_TRUE(client.arm_irq(kIndex, second.get()));
+  ASSERT_TRUE(device.raise());
+  expect_one(second);
+  expect_empty(first);
 
-  ::close(signalled);
-  serving.request_stop();
-  serving.join();
-  host.detach();
-  std::filesystem::remove(socket_path);
+  ASSERT_TRUE(client.disable_irqs(kIndex));
+  EXPECT_FALSE(device.raise());
+  expect_empty(first);
+  expect_empty(second);
+
+  ASSERT_TRUE(client.arm_irq(kIndex, first.get()));
+  ASSERT_TRUE(device.raise());
+  expect_one(first);
+  expect_empty(second);
 }
 
 // A server-thread request is allowed to invoke a device action that re-enters
