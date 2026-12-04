@@ -227,12 +227,12 @@ pass its digest with `--guest-rank-sha256`.
 
 ```sh
 python3 "$CORPUS/corpus/system-cts/launchers/rccl_pod_vfio.py" \
-  --guest-launcher "$ROCJITSU/scripts/run-vfio-guest.py" \
+  --guest-launcher "$PREFIX/bin/run-vfio-guest.py" \
   --qemu /path/to/qemu-10.1-build/qemu-system-x86_64 \
   --kernel /boot/vmlinuz-6.17.0-23-generic \
   --initramfs /path/to/pod-initramfs.gz \
-  --rocjitsu build-vfio/tools/rocjitsu/rocjitsu \
-  --config configs/gfx1250_mi455x_kmd_4node_2gpu_if.json \
+  --rocjitsu "$PREFIX/bin/rocjitsu" \
+  --config "$PREFIX/share/rocjitsu/configs/gfx1250_mi455x_kmd_4node_2gpu_if.json" \
   --driver-module /path/to/driver-tree/usr/src/amdgpu-7.1.3-2390945.24.04/amd/amdgpu/amdgpu.ko \
   --driver-package /path/to/amdgpu-dkms_7.1.3.31500000-2390945.24.04_all.deb \
   --rank-binary "$BUILD/rccl/hip_rccl_gfx1250_test" \
@@ -240,18 +240,18 @@ python3 "$CORPUS/corpus/system-cts/launchers/rccl_pod_vfio.py" \
 ```
 
 The dated qualification record gives the original commands and binary
-hashes. For the peer probe, run one two-GPU node with
-`scripts/run-vfio-guest.py`:
+hashes. For the peer probe, launch one two-GPU node with the installed guest launcher.
 
 ```sh
-python3 scripts/run-vfio-guest.py \
+python3 "$PREFIX/bin/run-vfio-guest.py" \
   --qemu /path/to/qemu-10.1-build/qemu-system-x86_64 \
   --kernel /boot/vmlinuz-6.17.0-23-generic \
   --initramfs /path/to/refetch-initramfs.gz \
-  --rocjitsu build-vfio/tools/rocjitsu/rocjitsu \
-  --config configs/gfx1250_mi455x_kmd_4node_2gpu_if.json \
+  --rocjitsu "$PREFIX/bin/rocjitsu" \
+  --config "$PREFIX/share/rocjitsu/configs/gfx1250_mi455x_kmd_4node_2gpu_if.json" \
   --node node0 --socket /tmp/refetch-vfio/gpu0.sock \
   --socket /tmp/refetch-vfio/gpu1.sock \
+  --p2v-switch-topology --p2v-atomic-root \
   --output /tmp/refetch-vfio --accel tcg --memory 12G \
   --append 'console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=1 amdgpu.emu_mode=1 amdgpu.fw_load_type=0 amdgpu.vm_update_mode=0 amdgpu.gpu_recovery=0 amdgpu.vramlimit=1024 amdgpu.ip_block_mask=0x3f' \
   --expect-log 'guest: owner-peer-refetch PASS' \
