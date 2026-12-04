@@ -53,7 +53,8 @@ every guest with `pod_rank_sha256` in `inputs.json`. The controller records
 `guest_rank_sha256` and `host_rank_sha256` separately in `result.json`.
 If you rebuild the local rank and reuse the bundle, the guest result still
 applies to the bundled executable. For an older bundle without the digest,
-reuse the base and regenerate the images.
+reuse the base and regenerate the images. The peer, recovery and rebind
+cases also require a probe that reports both CAS outcomes for each GPU.
 
 The controller matches each RCCL rank's PCI `busId` to the bound devices
 listed in PCI address order by the guest. Each case's channels must match

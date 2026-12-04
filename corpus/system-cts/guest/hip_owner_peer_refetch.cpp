@@ -75,7 +75,62 @@ bool step(const char *name, hipError_t status) {
   return status == hipSuccess;
 }
 
-bool check_peer_reads(int requester, int owner) {
+using PciIds = std::array<std::array<char, 32>, 2>;
+
+struct HostCounters {
+  uint32_t counter32;
+  uint32_t guard;
+  unsigned long long counter64;
+  uint32_t old32;
+  uint32_t failed_cas32;
+  unsigned long long old64;
+};
+
+__global__ void update_host_counters(HostCounters *counters, uint32_t expected) {
+  counters->old32 = atomicCAS_system(&counters->counter32, expected, expected + 1);
+  counters->failed_cas32 = atomicCAS_system(&counters->counter32, expected, expected + 2);
+  counters->old64 = atomicAdd_system(&counters->counter64, 1ULL << 32);
+}
+
+bool check_host_atomics(const PciIds &pci) {
+  HostCounters *host = nullptr;
+  if (!step("allocate coherent host counters",
+            hipHostMalloc(&host, sizeof(*host),
+                          hipHostMallocMapped | hipHostMallocPortable | hipHostMallocCoherent))) {
+    return false;
+  }
+  constexpr uint32_t initial = 0x13579bdf;
+  constexpr uint32_t guard = 0xfeedcafe;
+  constexpr unsigned long long base = 0x12345678abcdULL;
+  *host = {initial, guard, base, 0, 0, 0};
+  bool pass = true;
+  for (int gpu = 0; gpu < 2; ++gpu) {
+    void *alias = nullptr;
+    if (!step("select PCI atomic requester", hipSetDevice(gpu)) ||
+        !step("map coherent host counters", hipHostGetDevicePointer(&alias, host, 0))) {
+      pass = false;
+      break;
+    }
+    const uint32_t expected = initial + gpu;
+    const auto expected64 = base + (static_cast<unsigned long long>(gpu) << 32);
+    hipLaunchKernelGGL(update_host_counters, dim3(1), dim3(1), 0, 0,
+                       static_cast<HostCounters *>(alias), expected);
+    if (!step("launch PCI atomic requester", hipGetLastError()) ||
+        !step("finish PCI atomic requester", hipDeviceSynchronize()) ||
+        host->old32 != expected || host->failed_cas32 != expected + 1 ||
+        host->counter32 != expected + 1 ||
+        host->old64 != expected64 || host->counter64 != expected64 + (1ULL << 32) ||
+        host->guard != guard) {
+      pass = false;
+      break;
+    }
+    std::printf("host-atomics: requester=%s CAS32=match,mismatch fetch-add64 result=PASS\n",
+                pci[gpu].data());
+  }
+  return step("release host counters", hipHostFree(host)) && pass;
+}
+
+bool check_peer_reads(int requester, int owner, const PciIds &pci) {
   std::array<uint32_t, 4 * kPageWords> source{};
   for (size_t i = 0; i < source.size(); ++i) {
     source[i] = (0x13570000u + static_cast<uint32_t>(i)) ^ (static_cast<uint32_t>(owner) << 24);
@@ -121,7 +176,8 @@ bool check_peer_reads(int requester, int owner) {
       pass = false;
     }
   }
-  std::printf("peer-read: requester=%d owner=%d first=%p result=%s\n", requester, owner,
+  std::printf("peer-read: requester=%s owner=%s first=%p result=%s\n", pci[requester].data(),
+              pci[owner].data(),
               static_cast<void *>(remote + first), pass ? "PASS" : "FAIL");
   return step("free read result", hipFree(local)) &&
          step("disable peer reads", hipDeviceDisablePeerAccess(owner)) &&
@@ -137,6 +193,16 @@ int main() {
     return 1;
   }
 
+  // The driver can enumerate GPUs in a different order after PCI unbind.
+  PciIds pci{};
+  for (int gpu = 0; gpu < count; ++gpu) {
+    if (!step("query PCI function", hipDeviceGetPCIBusId(pci[gpu].data(), pci[gpu].size(), gpu))) {
+      return 1;
+    }
+  }
+  if (!check_host_atomics(pci)) {
+    return 1;
+  }
   uint8_t *allocation = nullptr;
   if (!step("hipSetDevice owner", hipSetDevice(0)) ||
       !step("hipMalloc owner pages", hipMalloc(&allocation, 2 * kPageBytes)) ||
@@ -174,6 +240,8 @@ int main() {
   auto *done = ready + 1;
   auto *requester_ready = static_cast<uint32_t *>(requester_control);
   auto *requester_done = requester_ready + 1;
+  std::printf("peer-write: requester=%s owner=%s address=%p\n", pci[1].data(), pci[0].data(),
+              static_cast<void *>(owner));
   std::printf("owner-peer-refetch: owner=%p ready=%p done=%p observed=%p\n",
               static_cast<void *>(owner), static_cast<void *>(ready), static_cast<void *>(done),
               static_cast<void *>(observed));
@@ -212,5 +280,5 @@ int main() {
   (void)hipSetDevice(0);
   (void)hipHostFree(host_control);
   (void)hipFree(allocation);
-  return pass && check_peer_reads(1, 0) && check_peer_reads(0, 1) ? 0 : 9;
+  return pass && check_peer_reads(1, 0, pci) && check_peer_reads(0, 1, pci) ? 0 : 9;
 }
