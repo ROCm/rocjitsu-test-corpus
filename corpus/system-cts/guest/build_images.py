@@ -4,6 +4,7 @@
 """Assemble two bootable initramfs images from the CI guest base and selected ROCm build."""
 
 import argparse
+import hashlib
 import json
 import mmap
 import os
@@ -150,6 +151,10 @@ def build(args):
                 stage_rccl_code(root, sdk, libraries)
             executable = root / "opt/rocjitsu/bin" / binary.name
             shutil.copy2(binary, executable)
+            if case == "pod":
+                inputs["pod_rank_sha256"] = hashlib.sha256(
+                    executable.read_bytes()
+                ).hexdigest()
             shutil.copy2(assets / init, root / "init")
             archive = images / f"{case}.cpio.gz"
             with archive.open("wb") as output:

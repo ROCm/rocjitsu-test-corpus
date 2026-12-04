@@ -6,13 +6,12 @@
 """Teardown checks for the emulated pod rank helper."""
 
 import importlib.util
-import os
 from pathlib import Path
 import signal
 import unittest
 from unittest import mock
 
-SCRIPT = Path(os.environ["ROCJITSU_SOURCE_DIR"]) / "scripts/run-rccl-pod-emulated-node.py"
+SCRIPT = Path(__file__).with_name("run-rccl-pod-emulated-node.py")
 SPEC = importlib.util.spec_from_file_location("run_rccl_pod_emulated_node", SCRIPT)
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)

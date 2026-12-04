@@ -44,7 +44,7 @@ def check_peer_reads(output, server):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "case", choices=("Network", "EmulatedPod", "GuestPeer", "GuestPod")
+        "case", choices=("Network", "EmulatedPod", "GuestPeer", "GuestNetwork", "GuestPod")
     )
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--rocjitsu", type=Path, required=True)
@@ -52,7 +52,8 @@ def main():
     parser.add_argument("--guest-inputs", type=Path)
     args = parser.parse_args()
     source = args.source.resolve(strict=True)
-    scripts = source / "scripts"
+    launchers = Path(__file__).resolve().with_name("launchers")
+    guest_launcher = source / "scripts" / "run-vfio-guest.py"
     config = source / "configs"
     log_root = os.environ.get("ROCJITSU_CTS_LOG_DIR")
     if log_root:
@@ -60,11 +61,15 @@ def main():
     output = Path(tempfile.mkdtemp(prefix=f"{args.case}-", dir=log_root)) / "run"
     print(f"Workload logs: {output}", flush=True)
     common = ["--rocjitsu", args.rocjitsu.resolve(strict=True), "--output", output]
+    topology = (
+        "gfx1250_mi455x_kmd_2node_net.json"
+        if args.case in ("Network", "GuestNetwork")
+        else "gfx1250_mi455x_kmd_4node_2gpu_if.json"
+    )
+    common += ["--config", config / topology]
     if args.case == "Network":
         command = [
-            scripts / "run-rccl-scaleout.py",
-            "--config",
-            config / "gfx1250_mi455x_kmd_2node_net.json",
+            launchers / "run-rccl-scaleout.py",
             "--rank-binary",
             args.rank,
             "--node",
@@ -77,11 +82,10 @@ def main():
             "79",
         ]
     else:
-        common += ["--config", config / "gfx1250_mi455x_kmd_4node_2gpu_if.json"]
         if args.case == "EmulatedPod":
             # The pod checks HIP IPC peer channels. RCCL also supports VMM handles on gfx1250.
             os.environ["NCCL_CUMEM_ENABLE"] = "0"
-            command = [scripts / "run-rccl-pod-emulated.py", "--rank-binary", args.rank]
+            command = [launchers / "run-rccl-pod-emulated.py", "--rank-binary", args.rank]
         else:
             if not args.guest_inputs:
                 parser.error(
@@ -96,7 +100,7 @@ def main():
             common += ["--qemu", artifact("qemu"), "--kernel", artifact("kernel")]
             if args.case == "GuestPeer":
                 command = [
-                    scripts / "run-vfio-guest.py",
+                    guest_launcher,
                     "--node",
                     "node0",
                     "--initramfs",
@@ -136,17 +140,30 @@ def main():
                         "supply one guest driver source archive or driver package"
                     )
                 driver_input = provenance[0]
+                rank_hash = inputs.get("pod_rank_sha256")
+                if not isinstance(rank_hash, str):
+                    parser.error(
+                        "regenerate the guest images to include pod_rank_sha256 in inputs.json"
+                    )
                 command = [
-                    scripts / "run-rccl-pod-vfio.py",
+                    launchers / "rccl_pod_vfio.py",
+                    "--guest-launcher",
+                    guest_launcher,
                     "--initramfs",
                     artifact("pod_initramfs"),
                     "--driver-module",
                     artifact("driver_module"),
                     "--" + driver_input.replace("_", "-"),
                     artifact(driver_input),
+                    "--guest-rank-sha256",
+                    rank_hash,
                     "--rank-binary",
                     args.rank,
                 ]
+                if args.case == "GuestNetwork":
+                    command.append("--network-only")
+                # Deliver cancellation directly to the controller that owns the guests.
+                os.execv(sys.executable, [sys.executable, *command, *common])
     subprocess.run([sys.executable, *command, *common], cwd=source, check=True)
     if args.case == "GuestPeer":
         log = (output / "server.log").read_text()
