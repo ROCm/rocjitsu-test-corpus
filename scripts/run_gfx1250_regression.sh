@@ -6,7 +6,8 @@ usage() {
 Usage:
   ./scripts/run_gfx1250_regression.sh [options] ENV_FILE
 
-Sources ENV_FILE, then runs the packaged gfx1250 e2e and matmul VMFB checks.
+Sources ENV_FILE, then runs the gfx1250 IREE e2e and matmul checks. Supports
+checked-in IREE sources and older packages of precompiled VMFBs.
 
 Options:
   --out-dir DIR       Output directory for results.csv and logs.
@@ -21,6 +22,8 @@ Environment overrides:
   IREE_E2E_MATMUL_TEST           Default: iree-e2e-matmul-test
   MATMUL_REQUIRE_EXACT_RESULTS   Default: false
   MATMUL_ACCEPTABLE_FP_DELTA     Default: 1e-04
+  PYTHON                         Default: python3 (for IREE source cases)
+  ROCJITSU_RUN_WRAPPER           Optional command array in ENV_FILE for runtime.
 EOF
 }
 
@@ -50,11 +53,13 @@ quote_command() {
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export REPO_ROOT="${REPO_ROOT:-$repo_root}"
+source_case_runner="$repo_root/scripts/run_gfx1250_source_case.py"
 
 env_file=
 out_dir=${OUT_DIR:-}
 only=all
 list_only=0
+ROCJITSU_RUN_WRAPPER=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -104,6 +109,7 @@ set +a
 export LC_ALL=C
 
 DEVICE=${DEVICE:-hip}
+PYTHON=${PYTHON:-python3}
 TIMEOUT_SECS=${TIMEOUT_SECS:-0}
 IREE_CHECK_MODULE=${IREE_CHECK_MODULE:-iree-check-module}
 IREE_E2E_MATMUL_TEST=${IREE_E2E_MATMUL_TEST:-iree-e2e-matmul-test}
@@ -112,9 +118,6 @@ MATMUL_ACCEPTABLE_FP_DELTA=${MATMUL_ACCEPTABLE_FP_DELTA:-1e-04}
 
 [[ "$TIMEOUT_SECS" =~ ^[0-9]+$ ]] || die "TIMEOUT_SECS must be an integer"
 if (( list_only == 0 )); then
-  if [[ "$only" == all || "$only" == e2e ]]; then
-    command -v "$IREE_CHECK_MODULE" >/dev/null 2>&1 || die "missing tool in PATH: $IREE_CHECK_MODULE"
-  fi
   if [[ "$only" == all || "$only" == matmul ]]; then
     command -v "$IREE_E2E_MATMUL_TEST" >/dev/null 2>&1 || die "missing tool in PATH: $IREE_E2E_MATMUL_TEST"
   fi
@@ -127,7 +130,8 @@ if [[ -z "$out_dir" ]]; then
 fi
 
 if (( list_only == 0 )); then
-  mkdir -p "$out_dir/logs"
+  mkdir -p "$out_dir/logs" || die "cannot create output directory: $out_dir"
+  out_dir="$(cd "$out_dir" && pwd)"
   results_csv="$out_dir/results.csv"
   printf 'kind,name,status,elapsed_s,returncode,log\n' > "$results_csv"
 else
@@ -136,11 +140,13 @@ fi
 
 total=0
 failures=0
+skips=0
 
 run_case() {
   local kind=$1
   local name=$2
-  shift 2
+  local format=$3
+  shift 3
 
   if (( list_only != 0 )); then
     printf '[%s] %s: ' "$kind" "$name"
@@ -164,7 +170,7 @@ run_case() {
   local start_ns end_ns elapsed_ms elapsed_s rc status
   start_ns=$(date +%s%N)
   if (( TIMEOUT_SECS > 0 )); then
-    timeout --foreground "$TIMEOUT_SECS" "$@" >> "$log" 2>&1
+    timeout --kill-after=5s "$TIMEOUT_SECS" "$@" >> "$log" 2>&1
   else
     "$@" >> "$log" 2>&1
   fi
@@ -175,6 +181,9 @@ run_case() {
 
   if [[ "$rc" -eq 0 ]]; then
     status=PASS
+  elif [[ "$rc" -eq 77 && "$format" == source ]]; then
+    status=SKIP
+    skips=$((skips + 1))
   else
     status=FAIL
     failures=$((failures + 1))
@@ -190,20 +199,44 @@ run_case() {
   printf '\n' >> "$results_csv"
 }
 
+run_source_cases() {
+  local kind=$1
+  local root="$REPO_ROOT/corpus/iree/$kind"
+  shopt -s nullglob
+  local cases=("$root"/*/*.json)
+  shopt -u nullglob
+  (( ${#cases[@]} > 0 )) || die "no $kind VMFBs or source cases found under $REPO_ROOT/corpus"
+  local settings=("DEVICE=$DEVICE")
+  if [[ "$kind" == matmul ]]; then
+    settings+=("IREE_E2E_MATMUL_TEST=$IREE_E2E_MATMUL_TEST"
+               "MATMUL_REQUIRE_EXACT_RESULTS=$MATMUL_REQUIRE_EXACT_RESULTS"
+               "MATMUL_ACCEPTABLE_FP_DELTA=$MATMUL_ACCEPTABLE_FP_DELTA")
+  fi
+  local case_file name
+  for case_file in "${cases[@]}"; do
+    name=${case_file#"$root"/}
+    run_case "$kind" "${name%.json}" source env "${settings[@]}" "$PYTHON" "$source_case_runner" \
+      "$case_file" "$out_dir/artifacts" "${ROCJITSU_RUN_WRAPPER[@]}"
+  done
+}
+
 run_e2e_cases() {
   shopt -s nullglob
   local vmfbs=("$REPO_ROOT"/corpus/e2e/*.vmfb)
   shopt -u nullglob
 
   if [[ "${#vmfbs[@]}" -eq 0 ]]; then
-    echo "warning: no e2e VMFBs found under $REPO_ROOT/corpus/e2e" >&2
-    return 0
+    run_source_cases e2e
+    return
+  fi
+  if (( list_only == 0 )); then
+    command -v "$IREE_CHECK_MODULE" >/dev/null 2>&1 || die "missing tool in PATH: $IREE_CHECK_MODULE"
   fi
 
   local vmfb name
   for vmfb in "${vmfbs[@]}"; do
     name=$(basename "$vmfb" .vmfb)
-    run_case e2e "$name" \
+    run_case e2e "$name" vmfb "${ROCJITSU_RUN_WRAPPER[@]}" \
       "$IREE_CHECK_MODULE" \
       --device="$DEVICE" \
       --module="$vmfb"
@@ -216,8 +249,8 @@ run_matmul_cases() {
   shopt -u nullglob
 
   if [[ "${#matmul_vmfbs[@]}" -eq 0 ]]; then
-    echo "warning: no matmul VMFBs found under $REPO_ROOT/corpus/matmul" >&2
-    return 0
+    run_source_cases matmul
+    return
   fi
 
   local matmul_vmfb calls_vmfb name
@@ -225,7 +258,7 @@ run_matmul_cases() {
     calls_vmfb=${matmul_vmfb%_matmul.vmfb}_calls.vmfb
     [[ -r "$calls_vmfb" ]] || die "missing calls VMFB for $matmul_vmfb"
     name=$(basename "$(dirname "$matmul_vmfb")")
-    run_case matmul "$name" \
+    run_case matmul "$name" vmfb "${ROCJITSU_RUN_WRAPPER[@]}" \
       "$IREE_E2E_MATMUL_TEST" \
       --device="$DEVICE" \
       --module="$matmul_vmfb" \
@@ -262,7 +295,8 @@ fi
 
 echo
 echo "results: $results_csv"
-echo "passed:  $((total - failures))/$total"
+echo "passed:  $((total - failures - skips))/$total"
+echo "skipped: $skips/$total"
 echo "failed:  $failures/$total"
 
 if (( failures != 0 )); then
