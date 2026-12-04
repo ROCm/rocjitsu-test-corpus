@@ -200,7 +200,7 @@ def main():
                     "--memory",
                     "4G",
                     "--append",
-                    "console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=2 "
+                    "console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=1 "
                     "amdgpu.emu_mode=1 amdgpu.fw_load_type=0 amdgpu.vm_update_mode=3 "
                     "amdgpu.gpu_recovery=0 amdgpu.vramlimit=256 amdgpu.ip_block_mask=0x3f "
                     "rocjitsu.limited_vram=1",
@@ -247,7 +247,7 @@ def main():
                     "--p2v-atomic-root",
                     "--fabric-effect-trace",
                     "--append",
-                    "console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=2 amdgpu.emu_mode=1 "
+                    "console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=1 amdgpu.emu_mode=1 "
                     f"amdgpu.fw_load_type=0 amdgpu.vm_update_mode={vm_mode} amdgpu.vramlimit=1024 "
                     + driver_args,
                     "--expect-log",
