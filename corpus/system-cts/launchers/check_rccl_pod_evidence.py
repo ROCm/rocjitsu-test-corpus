@@ -62,13 +62,18 @@ class PodEvidenceTest(unittest.TestCase):
 
     def test_pod_requires_complete_guarded_copies(self):
         copy = "pod: node=0 copy_gpus=2 rounds=4 result=PASS"
+        first_after = "pod: node=0 irq_phase=after bdf=0000:03:00.0 msix=28 counts=1,7"
         records = [
             "pod: node=0 gpu=0 bdf=0000:03:00.0",
             "pod: node=0 gpu=1 bdf=0000:04:00.0",
             "pod: node=0 gpu_count=2 driver_sha256=" + "a" * 64,
             "pod: node=0 rank_sha256=" + "b" * 64,
             "pod: node=0 nic_ip=10.77.0.1 peer=10.77.0.2 PASS",
+            "pod: node=0 irq_phase=before bdf=0000:03:00.0 msix=28 counts=0,7",
+            "pod: node=0 irq_phase=before bdf=0000:04:00.0 msix=29 counts=2,0",
             copy,
+            first_after,
+            "pod: node=0 irq_phase=after bdf=0000:04:00.0 msix=29 counts=3,0",
         ]
         for size in pod.SIZES:
             for rank in range(2):
@@ -95,6 +100,28 @@ class PodEvidenceTest(unittest.TestCase):
                 with self.subTest(invalid=invalid):
                     path.write_text(log.replace(copy, invalid))
                     with self.assertRaisesRegex(pod.GateError, "round trips"):
+                        pod.guest_sections(path, 0)
+            for old, new in (
+                ("counts=3,0", "counts=2,0"),
+                ("bdf=0000:04:00.0 msix", "bdf=0000:05:00.0 msix"),
+                ("msix=29", "msix=28"),
+                ("msix=28 counts=1", "msix=30 counts=1"),
+                (first_after, ""),
+            ):
+                with self.subTest(replacement=new):
+                    path.write_text(log.replace(old, new))
+                    with self.assertRaisesRegex(pod.GateError, "IRQ|MSI-X"):
+                        pod.guest_sections(path, 0)
+            stale = first_after.replace("counts=1,7", "counts=0,7")
+            for error, lines in (
+                ("out-of-order after IRQ", [first_after, copy]),
+                ("duplicate after IRQ", [copy, stale, first_after]),
+            ):
+                with self.subTest(error=error):
+                    path.write_text(
+                        log.replace(f"{copy}\n{first_after}", "\n".join(lines))
+                    )
+                    with self.assertRaisesRegex(pod.GateError, error):
                         pod.guest_sections(path, 0)
 
     def test_channel_belongs_to_reported_rank_and_transport(self):
