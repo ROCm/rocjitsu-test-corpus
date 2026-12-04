@@ -100,6 +100,26 @@ case " $(cat /proc/cmdline) " in
     echo "guest: limited-vram PASS"
     exit 0
     ;;
+  *" rocjitsu.rebind=1 "*)
+    trap 'poweroff -f' EXIT
+    driver=/sys/bus/pci/drivers/amdgpu
+    set -- "$driver"/????:??:??.?
+    [ "$#" -eq 2 ] && [ -L "$1" ] && [ -L "$2" ] || exit 1
+    bdf=${1##*/}
+    device=/sys/bus/pci/devices/$bdf
+    peer=$2
+    timeout -s TERM -k 10 300 /opt/rocjitsu/bin/hip_owner_peer_refetch
+    echo "guest: unbinding $bdf"
+    echo "$bdf" > "$driver/unbind"
+    [ ! -e "$device/driver" ] && [ ! -d "$device/drm" ] && [ -L "$peer" ] || exit 1
+    echo "$bdf" > "$driver/bind"
+    set -- "$device"/drm/renderD*
+    [ -L "$driver/$bdf" ] && [ -e "$1" ] && [ -L "$peer" ] || exit 1
+    echo "guest: rebound $bdf"
+    timeout -s TERM -k 10 300 /opt/rocjitsu/bin/hip_owner_peer_refetch
+    echo "guest: rebind workloads complete"
+    exit 0
+    ;;
   *" rocjitsu.recovery=1 "*)
     trap 'poweroff -f' EXIT
     mount -t debugfs none /sys/kernel/debug
