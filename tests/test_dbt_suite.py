@@ -20,6 +20,51 @@ def isolate_llvm_objdump_environment(monkeypatch):
     monkeypatch.delenv("ROCJITSU_DBT_LLVM_OBJDUMP", raising=False)
 
 
+def test_translator_prefers_explicit_then_installed_then_build(tmp_path, monkeypatch):
+    installed = tmp_path / "bin" / "rj_dbt_translate"
+    built = tmp_path / "build" / "tools" / "rj_dbt_translate"
+    configured = tmp_path / "custom-translator"
+    for executable in (installed, built, configured):
+        executable.parent.mkdir(parents=True, exist_ok=True)
+        executable.touch(mode=0o755)
+    monkeypatch.setenv("PATH", str(installed.parent))
+    monkeypatch.setenv("ROCJITSU_BUILD_DIR", str(built.parent.parent))
+    monkeypatch.setenv("RJ_DBT_TRANSLATE", str(configured))
+
+    assert dbt._resolve_translator(built) == built
+    assert dbt._resolve_translator(None) == configured
+    with pytest.raises(ValueError, match="empty"):
+        dbt._resolve_translator("")
+    configured.chmod(0o644)
+    with pytest.raises(ValueError, match="custom-translator"):
+        dbt._resolve_translator(None)
+    with pytest.raises(ValueError, match="missing-tool"):
+        dbt._resolve_translator(tmp_path / "missing-tool")
+
+    monkeypatch.delenv("RJ_DBT_TRANSLATE")
+    assert dbt._resolve_translator(None) == installed
+    installed.unlink()
+    assert dbt._resolve_translator(None) == built
+
+
+def test_explicit_translator_resolves_relative_to_caller(tmp_path, monkeypatch):
+    caller = tmp_path / "caller"
+    checkout = tmp_path / "checkout"
+    for directory in (caller, checkout):
+        (directory / "bin").mkdir(parents=True)
+        (directory / "rj_dbt_translate").touch(mode=0o755)
+        (directory / "bin" / "rj_dbt_translate").touch(mode=0o755)
+    monkeypatch.chdir(caller)
+    monkeypatch.setattr(dbt, "REPO_ROOT", checkout)
+    monkeypatch.setenv("PATH", "bin")
+
+    assert dbt._resolve_translator("./rj_dbt_translate") == caller / "rj_dbt_translate"
+    assert dbt._resolve_translator("rj_dbt_translate") == caller / "bin/rj_dbt_translate"
+    assert dbt._resolve_translator("./bin/rj_dbt_translate") == caller / "bin/rj_dbt_translate"
+    (caller / "rj_dbt_translate").unlink()
+    assert dbt._resolve_translator("./rj_dbt_translate") == checkout / "rj_dbt_translate"
+
+
 def test_shipped_profile_loads():
     configs = dbt.load_target_configs([str(dbt.CONFIGS_ROOT / "gfx1250_b0_a0.json")])
 

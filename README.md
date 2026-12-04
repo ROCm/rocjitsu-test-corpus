@@ -378,8 +378,9 @@ Useful selectors:
 - `--dbt-corpus <path>`: packaged-HSACO extraction root for the opt-in `dbt`
   suite; defaults to `ROCJITSU_HSACO_CORPUS`.
 - `--dbt-translator <path>`: `rj_dbt_translate` executable; it can also be
-  resolved from `RJ_DBT_TRANSLATE`, `ROCJITSU_BUILD_DIR`, `ROCJITSU_BUILD`, or
-  `PATH`.
+  selected with `RJ_DBT_TRANSLATE`. With neither override, the suite searches
+  `PATH` for the installed command, then `ROCJITSU_BUILD_DIR` or `ROCJITSU_BUILD`
+  for a local build.
 - `--dbt-llvm-objdump <path>`: gfx1250-capable TheRock `llvm-objdump` used to
   disassemble each successful translated object; it can also be resolved from
   `ROCJITSU_DBT_LLVM_OBJDUMP`, beside the translator, or `PATH`.
@@ -621,7 +622,7 @@ export ROCJITSU_HSACO_CORPUS="$PWD/results-gfx1250-packaged"
 "$ROCM_VENV/bin/python" -m pytest tests/test_corpus.py \
   --target gfx1250 \
   --suite dbt \
-  --dbt-translator /path/to/build/tools/rj_dbt_translate \
+  --dbt-translator /path/to/install/bin/rj_dbt_translate \
   --dbt-llvm-objdump /path/to/therock/lib/llvm/bin/llvm-objdump \
   --dbt-package-lock /path/to/package_lock.json \
   --dbt-expected-failures /path/to/expected_failures.json \
@@ -636,7 +637,7 @@ has `"complete": false`. Opt in explicitly when testing that subset:
 pytest tests/test_corpus.py \
   --target gfx1250 \
   --suite dbt \
-  --dbt-translator /path/to/build/tools/rj_dbt_translate \
+  --dbt-translator /path/to/install/bin/rj_dbt_translate \
   --dbt-llvm-objdump /path/to/therock/lib/llvm/bin/llvm-objdump \
   --dbt-package-lock /path/to/package_lock.json \
   --dbt-expected-failures /path/to/expected_failures.json \
