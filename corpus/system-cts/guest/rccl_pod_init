@@ -3,8 +3,7 @@
 # Copyright (c) 2026 Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: MIT
 
-# Eight-rank same-host pod workload. The stock amdgpu module is staged in
-# /modules; no guest-driver control channel is involved in peer access.
+# RCCL ranks in independent guests on the same multicast network.
 set -eu
 
 /bin/busybox --install -s /bin
@@ -17,17 +16,32 @@ ip link set lo up
 
 node=""
 run_id=""
+# Controllers predating the network-only case launch the four-node pod.
+nodes=4
+gpus=2
+sizes=64,262144
 amdgpu_args=""
 for word in $(cat /proc/cmdline); do
   case "$word" in
     amdgpu.*) amdgpu_args="$amdgpu_args ${word#amdgpu.}" ;;
     rocjitsu.pod.node=*) node="${word#rocjitsu.pod.node=}" ;;
     rocjitsu.pod.run_id=*) run_id="${word#rocjitsu.pod.run_id=}" ;;
+    rocjitsu.pod.nodes=*) nodes="${word#rocjitsu.pod.nodes=}" ;;
+    rocjitsu.pod.gpus=*) gpus="${word#rocjitsu.pod.gpus=}" ;;
+    rocjitsu.pod.sizes=*) sizes="${word#rocjitsu.pod.sizes=}" ;;
   esac
 done
 case "$node" in
   0 | 1 | 2 | 3) ;;
   *) echo "pod: FATAL: invalid node $node"; poweroff -f; exit 1 ;;
+esac
+case "${nodes}x${gpus}" in
+  2x1 | 4x2) ;;
+  *) echo "pod: FATAL: unsupported topology ${nodes}x${gpus}"; poweroff -f; exit 1 ;;
+esac
+[ "$node" -lt "$nodes" ] || { echo "pod: FATAL: node $node outside pod"; poweroff -f; exit 1; }
+case "$sizes" in
+  "" | *[!0-9,]* | ,* | *, | *,,*) echo "pod: FATAL: invalid sizes $sizes"; poweroff -f; exit 1 ;;
 esac
 case "$run_id" in
   "" | *[!0-9a-f]*) echo "pod: FATAL: invalid run ID"; poweroff -f; exit 1 ;;
@@ -53,8 +67,8 @@ for device in /sys/bus/pci/devices/*; do
   gpu_count=$((gpu_count + 1))
 done
 echo "pod: node=$node gpu_count=$gpu_count driver_sha256=$(sha256sum /modules/amdgpu.ko | cut -d' ' -f1)"
-[ "$gpu_count" -eq 2 ] && [ -e /dev/kfd ] || {
-  echo "pod: FATAL: expected two bound GPUs and /dev/kfd"; poweroff -f; exit 1;
+[ "$gpu_count" -eq "$gpus" ] && [ -e /dev/kfd ] || {
+  echo "pod: FATAL: expected $gpus bound GPUs and /dev/kfd"; poweroff -f; exit 1;
 }
 
 ip="10.77.0.$((node + 1))"
@@ -78,6 +92,7 @@ hostname "pod-node-$node"
 export NCCL_HOSTID="pod-node-$node"
 export NCCL_NET=Socket NCCL_SOCKET_IFNAME=eth0 NCCL_IB_DISABLE=1
 export NCCL_P2P_DISABLE=0 NCCL_P2P_LEVEL=SYS NCCL_SHM_DISABLE=1
+if [ "$gpus" -eq 1 ]; then export NCCL_P2P_DISABLE=1; fi
 # Exercise the same HIP IPC peer channels as the daemon pod on every RCCL version.
 export NCCL_CUMEM_ENABLE=0
 export NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,NET,GRAPH
@@ -87,12 +102,14 @@ export HSA_HOTSWAP_DISABLE=1 HSA_HOTSWAP_ENABLE=0
 export LD_LIBRARY_PATH=/opt/rocm/lib:/opt/rocm/core-7.14/lib:/opt/rocm/core-7.14/lib/llvm/lib:/opt/rocm/core-7.14/lib/rocm_sysdeps/lib
 unset HIP_VISIBLE_DEVICES CUDA_VISIBLE_DEVICES GPU_DEVICE_ORDINAL HSA_VISIBLE_DEVICES
 
-rank_base=$((node * 2))
+rank_base=$((node * gpus))
+world_size=$((nodes * gpus))
+local_gpus=$(seq 0 $((gpus - 1)))
 case_filter='RcclTest.AllReduce:RcclTest.Broadcast:RcclTest.AllGather:RcclTest.ReduceScatter:RcclTest.SendRecv'
-for size in 64 262144; do
-  if [ "$size" -eq 64 ]; then port=24317; else port=24319; fi
+port=24317
+for size in $(echo "$sizes" | tr ',' ' '); do
   pids=""
-  for local_gpu in 0 1; do
+  for local_gpu in $local_gpus; do
     rank=$((rank_base + local_gpu))
     if [ "$rank" -eq 0 ]; then
       bootstrap="--bootstrap-listen=$ip:$port"
@@ -104,7 +121,7 @@ for size in 64 262144; do
       echo "pod: rank=$rank gpu=$local_gpu size=$size begin"
       /bin/busybox timeout -s TERM -k 10 1200 \
         /opt/rocjitsu/bin/hip_rccl_gfx1250_test \
-        "--rank=$rank" --world-size=8 "$bootstrap" \
+        "--rank=$rank" "--world-size=$world_size" "$bootstrap" \
         "--bootstrap-run-id=$run_id" --bootstrap-timeout-ms=180000 \
         --collective-timeout-ms=180000 --expected-devices=1 \
         "--payload-elements=$size" --seed=79 \
@@ -124,7 +141,7 @@ for size in 64 262144; do
     fi
     local_gpu=$((local_gpu + 1))
   done
-  for local_gpu in 0 1; do
+  for local_gpu in $local_gpus; do
     rank=$((rank_base + local_gpu))
     echo "pod: === rank=$rank size=$size log ==="
     cat "/tmp/pod-rank${rank}-size${size}.log"
@@ -132,6 +149,7 @@ for size in 64 262144; do
   [ "$failed" -eq 0 ] || {
     echo "pod: FATAL: rank failed at size $size"; poweroff -f; exit 1;
   }
+  port=$((port + 2))
 done
 
 echo "pod: node=$node result=PASS"

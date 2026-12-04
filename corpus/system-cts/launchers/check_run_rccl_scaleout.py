@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: MIT
 
-"""Fake-process tests for scripts/run-rccl-scaleout.py."""
+"""Fake-process tests for the two-node RCCL launcher."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import time
 import unittest
 from unittest import mock
 
-SCRIPT = Path(os.environ["ROCJITSU_SOURCE_DIR"]) / "scripts" / "run-rccl-scaleout.py"
+SCRIPT = Path(__file__).with_name("run-rccl-scaleout.py")
 SPEC = importlib.util.spec_from_file_location("run_rccl_scaleout", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 RUNNER = importlib.util.module_from_spec(SPEC)

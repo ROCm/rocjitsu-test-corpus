@@ -16,7 +16,7 @@ rj_add_test_path(vfio_system_cts RJ_VFU_TEST_CONFIG_PATH "${CMAKE_SOURCE_DIR}/co
 add_test(NAME SystemCTS.VfioTransport COMMAND vfio_system_cts)
 set_tests_properties(SystemCTS.VfioTransport PROPERTIES LABELS "system-cts;vfio" TIMEOUT 180)
 
-foreach(check IN ITEMS run_vfio_guest run_rccl_scaleout run_rccl_pod_emulated_node)
+foreach(check IN ITEMS run_vfio_guest run_rccl_scaleout run_rccl_pod_emulated_node rccl_pod_evidence)
     add_test(
         NAME SystemCTS.Launcher.${check}
         COMMAND "${CMAKE_COMMAND}" -E env "ROCJITSU_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
@@ -41,7 +41,7 @@ foreach(node RANGE 0 3)
     set_tests_properties(SystemCTS.FourNodeMI455X.node${node} PROPERTIES
                          LABELS "system-cts;workload;four-node" RUN_SERIAL TRUE TIMEOUT 60)
 endforeach()
-foreach(workload IN ITEMS Network EmulatedPod GuestPeer GuestPod)
+foreach(workload IN ITEMS Network EmulatedPod GuestPeer GuestNetwork GuestPod)
     set(guest_args "")
     if(workload MATCHES "^Guest" AND ROCJITSU_CTS_GUEST_INPUTS)
         set(guest_args --guest-inputs "${ROCJITSU_CTS_GUEST_INPUTS}")

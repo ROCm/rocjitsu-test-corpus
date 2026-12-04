@@ -14,12 +14,14 @@ build so that reset and fault-injection cases can observe internal state.
 | `FourNodeMI455X.node0` through `.node3` | Launch each node of the shipped four-node MI455X configuration. Check its two KFD GPU IDs, names, unique IDs, PCI device IDs and gfx target, then require HIP to enumerate exactly two devices. |
 | `EmulatedPod` | Four daemons, two GPUs per node. Eight ranks exercise local P2P and inter-node NET/Socket at two payload sizes. Route totals must agree with the fabric trace. |
 | `GuestPeer` | A stock-driver two-GPU QEMU guest first checks a cached owner value before and after a four-byte peer write. Each GPU then reads values spanning two page boundaries on its peer. Check the values, destination guards, and exact addresses and lengths of the committed reads in both directions. |
+| `GuestNetwork` | Two QEMU guests with one VFIO GPU each run all five collectives over their virtio NICs. Both ranks verify 1,026 floats (4,104 bytes) per iteration and report cross-node NET/Socket channels. |
 | `GuestPod` | Four QEMU guests with two VFIO devices each run the eight-rank workload. The controller verifies every rank, both sizes, driver module hash, local and network channels, and lossless directed effect traces. |
 
 The multi-node cases run on one Linux host. The QEMU guests use distinct TCP/IP
 stacks, a virtio NIC per guest and a local multicast segment. These tests
-qualify functional data movement and ordering. Both pod workloads select HIP
-IPC for intra-node peers and RCCL NET/Socket between nodes. The guests execute
+qualify functional data movement and ordering. The four-node pods select HIP
+IPC for intra-node peers and RCCL NET/Socket between nodes. The two-node guest
+control disables RCCL P2P and shared memory. The guests execute
 gfx1250 workloads directly with ROCr HotSwap disabled. Hardware link bandwidth and
 cross-host deployment require separate measurements. The four-guest test
 allocates four vCPUs and 12 GiB per guest and uses QEMU TCG.
@@ -37,7 +39,7 @@ Both lanes run the socket transport and launcher checks first. They restore
 a checksummed QEMU/kernel/AMDGPU base or build it from upstream sources on a
 cache miss. Each run builds its two initramfs images using the simulator's
 rank binary and the [guest SDK pins](guest/requirements.txt), then requires
-all eight workload cases. The daemon and topology tests use the host Release
+all nine workload cases. The daemon and topology tests use the host Release
 SDK. The guest pin is independent so a host SDK update cannot silently
 change what the stock kernel driver runs.
 
@@ -52,7 +54,7 @@ for 14 days.
 
 ## Run locally
 
-Check out the `develop` branch of `ROCm/rocm-systems` and set `ROCJITSU` to
+Set `ROCJITSU` to
 the absolute path to its `emulation/rocjitsu` directory. CMake reads
 `ROCJITSU_SYSTEM_CTS_DIR` and adds the `vfio_system_cts` target. To repeat a
 specific CI run, use the simulator commit recorded by that run's checkout step.
@@ -84,7 +86,7 @@ python -m pytest tests/test_corpus.py --suite system-cts --target gfx1250 \
 
 Add `--case four-node` to select the four node checks plus the emulated and QEMU
 eight-rank pods. Use `--case GuestPeer` for the two-GPU coherence case alone.
-The five host transport and launcher checks can run before preparing guest
+The six host transport and launcher checks can run before preparing guest
 inputs with `ctest --test-dir "$BUILD/tests/system-cts" -LE workload --output-on-failure`.
 Pytest writes a verbose log per case under `.pytest-artifacts/system-cts/gfx1250`.
 Set `ROCJITSU_CTS_LOG_DIR` to a short absolute path to collect raw guest,
