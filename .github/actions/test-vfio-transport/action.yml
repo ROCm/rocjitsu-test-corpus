@@ -27,7 +27,8 @@ runs:
         cmake -S "$root" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release \
           -DROCJITSU_EXECUTABLE="$INSTALL_PREFIX/bin/rocjitsu" \
           -DROCJITSU_CTS_RANK="$BUILD_DIR/rccl/hip_rccl_gfx1250_test" \
-          -DROCJITSU_CTS_GUEST_INPUTS="$RUNNER_TEMP/vfio-cts/images/inputs.json"
+          -DROCJITSU_CTS_GUEST_INPUTS="$RUNNER_TEMP/vfio-cts/images/inputs.json" \
+          -DROCJITSU_CTS_REBIND_INPUTS="$RUNNER_TEMP/vfio-cts/rebind/inputs.json"
         cmake --build "$BUILD_DIR" --parallel
         for case in RcclTcpBootstrap RcclDaemonLauncher; do
           ctest --test-dir "$BUILD_DIR/rccl" --output-on-failure --no-tests=error -R "^$case$"

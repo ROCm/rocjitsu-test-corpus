@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: MIT
 
-"""Export the tagged AMDGPU DKMS sources and save the matching Git archive."""
+"""Export the selected AMDGPU DKMS sources and archive the exact build inputs."""
 
 import argparse
 from pathlib import Path
@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 
-def export(repo, revision, destination, archive):
+def export(repo, revision, destination, archive, patches=()):
     commit = subprocess.check_output(
         [
             "git",
@@ -66,6 +66,25 @@ def export(repo, revision, destination, archive):
                 check=True,
             )
             subprocess.run(["tar", "-xf", packed, "-C", staging], check=True)
+            if patches:
+                provenance = staging / "cts-source"
+                provenance.mkdir()
+                (provenance / "revision").write_text(commit + "\n")
+                for patch in patches:
+                    subprocess.run(
+                        ["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", patch],
+                        cwd=staging,
+                        check=True,
+                    )
+                    shutil.copyfile(patch, provenance / patch.name)
+                subprocess.run(
+                    [
+                        "tar", "--sort=name", "--mtime=@0", "--owner=0",
+                        "--group=0", "--numeric-owner", "-czf", packed,
+                        "-C", staging, ".",
+                    ],
+                    check=True,
+                )
             for src, dst in entries:
                 source = staging / src
                 target = output / dst
@@ -89,10 +108,18 @@ if __name__ == "__main__":
     parser.add_argument("revision")
     parser.add_argument("destination", type=Path)
     parser.add_argument("--archive", required=True, type=Path)
+    parser.add_argument(
+        "--patch",
+        type=Path,
+        action="append",
+        default=[],
+        help="apply a source patch before export and record it in the archive",
+    )
     args = parser.parse_args()
     export(
         args.repo.resolve(strict=True),
         args.revision,
         args.destination.resolve(),
         args.archive.resolve(),
+        [patch.resolve(strict=True) for patch in args.patch],
     )

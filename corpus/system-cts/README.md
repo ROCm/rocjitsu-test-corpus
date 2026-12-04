@@ -15,8 +15,9 @@ amdgpu/amdkfd consumers and records the known qualification gaps.
 | `Network` | Two daemon nodes, one GPU each. Both ranks must pass all five numerical collectives and report NET/Socket channels. |
 | `FourNodeMI455X.node0` through `.node3` | Launch each node of the shipped four-node MI455X configuration. Check its two KFD GPU IDs, names, unique IDs, PCI device IDs and gfx target, then require HIP to enumerate exactly two devices. |
 | `EmulatedPod` | Four daemons, two GPUs per node. Eight ranks exercise local P2P and inter-node NET/Socket at two payload sizes. Route totals must agree with the fabric trace. |
-| `GuestPeer` | A stock-driver two-GPU QEMU guest uses SDMA for page-table updates. It must emit the driver's SDMA-only `amdgpu_vm_copy_ptes` tracepoint during the probe. Check the cached owner value before and after a four-byte peer write, then verify guarded reads across page boundaries on both peers against the exact addresses and lengths in the server trace. |
-| `GuestRecovery` | Mask the first GPU’s MSI-X vector while the stock driver runs its IB ring self-test. Require the IH write pointer to advance with no delivered IRQ, then unmask and require IRQ delivery and a successful IB test without a fence fallback on that GPU. The stock driver then resets that GPU through its admin debugfs entry. Require same-device MODE2 and kernel recovery success, debugfs status zero, and fresh two-GPU HIP work with checked peer data before and after. |
+| `GuestPeer` | A stock-driver two-GPU QEMU guest uses SDMA for page-table updates. It must emit the driver's SDMA-only `amdgpu_vm_copy_ptes` tracepoint during the probe. Check system-scope 32-bit CAS with matching and mismatched operands and 64-bit fetch-add from each GPU to guest RAM. Check the cached owner value before and after a four-byte peer write, then verify guarded reads across page boundaries on both peers against the exact addresses and lengths in the server trace. Require one lossless trace summary that accounts for all peer effects. |
+| `GuestRecovery` | Mask the first GPU’s MSI-X vector while the stock driver runs its IB ring self-test. Require the IH write pointer to advance with no delivered IRQ, read the pending bit while masked, then unmask and require the bit to clear, IRQ delivery and a successful IB test without a fence fallback on that GPU. The stock driver then resets that GPU through its admin debugfs entry. Require same-device MODE2 and kernel recovery success, debugfs status zero, and fresh two-GPU HIP work with checked peer data before and after. |
+| `GuestRebindQualified` | Use the same strict rebind controller with the two documented driver source corrections. Require both GPUs to pass the HIP peer and host-atomic checks before and after unbind/reprobe and match PCI functions in the fabric trace. |
 | `GuestLimitedVram` | Boot the two-node manifest's single local PCI function with a 256 MiB VRAM limit. Verify BAR0 and the driver's VRAM size in sysfs. Require an oversized HIP allocation to fail, then check four guarded host/device copy rounds on the same GPU. |
 | `GuestNetwork` | Two QEMU guests with one VFIO GPU each run all five collectives over virtio NET/Socket. The configured payload is 1,026 floats (4,104 bytes). Each rank checks its 513-float share (2,052 bytes) of the ReduceScatter result. |
 | `GuestPod` | Four QEMU guests run byte-checked HIP transfers on both devices before the eight-rank RCCL workload. Each node keeps both allocations live, varies the payload by device and round, and verifies guards through page and 4 MiB transfers. The guest MSI-X interrupt count must advance on each PCI function's own vector during these transfers. The controller checks every rank, both collective sizes, the driver module hash, local and network channels, and lossless directed effect traces. |
@@ -35,21 +36,11 @@ BIOS. At a 256 MiB VRAM limit, KFD rejected the pinned RCCL code object's
 122,630,144-byte allocation with `ENOMEM`. The NET/Socket collective case
 uses the same 256 MiB BAR0 with 1 GiB of driver-managed VRAM.
 
-With QEMU 10.1.0 at `f8b2f64e2`, the `GuestRecovery` console records a
-zero guest-visible pending-bit array (PBA) while the IH write pointer advances
-and vector zero is masked. The vfio-user client's `vfio_user_pba_read()`
-forwards the read to the server while QEMU retains its local pending vector.
-The case asserts IRQ suppression and delivery and records the PBA for diagnosis.
-To check the pending bit as a strict requirement, run the following diagnostic
-with the pinned q35 TCG guest. The guest gives the bit time to appear while
-masked, then restores the vector and finishes the workload. The runner returns
-failure if bit zero stayed clear.
-
-```sh
-python3 "$CORPUS/corpus/system-cts/run_workload.py" GuestRecovery --require-msix-pba \
-  --config-dir "$PREFIX/share/rocjitsu/configs" --rocjitsu "$PREFIX/bin/rocjitsu" \
-  --guest-launcher "$PREFIX/bin/run-vfio-guest.py" --guest-inputs "$GUEST_WORK/images/inputs.json"
-```
+The stock QEMU 10.1 VFIO-user handler omits locally pending interrupts from
+PBA reads. The QEMU recipe includes the correction, and `GuestRecovery`
+requires the pending bit to be clear initially, set while masked and clear
+after delivery. The guest discovers the table and PBA offsets from the
+device's PCI MSI-X capability. [Driver coverage](driver-coverage.md#qualification-limits)
 
 ## CI
 
@@ -65,7 +56,7 @@ simulator branch, tag, or commit you want to test.
 
 Both lanes run the socket transport and launcher checks first. They restore
 a checksummed QEMU/kernel/AMDGPU base or build it from upstream sources on a
-cache miss. Each run builds its two initramfs images using the corpus's
+cache miss. Each run builds stock and rebind-qualified images using the corpus's
 rank binary and the [guest SDK pins](guest/requirements.txt), then requires
 the registered workloads. The daemon and topology tests use the host Release
 SDK. The guest pin is independent so a host SDK update cannot silently
@@ -101,7 +92,8 @@ cmake --build "$BUILD/rccl"
 cmake -S "$cts" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DROCJITSU_EXECUTABLE="$PREFIX/bin/rocjitsu" \
   -DROCJITSU_CTS_RANK="$BUILD/rccl/hip_rccl_gfx1250_test" \
-  -DROCJITSU_CTS_GUEST_INPUTS="$GUEST_WORK/images/inputs.json"
+  -DROCJITSU_CTS_GUEST_INPUTS="$GUEST_WORK/images/inputs.json" \
+  -DROCJITSU_CTS_REBIND_INPUTS="$GUEST_WORK/rebind/inputs.json"
 cmake --build "$BUILD"
 ```
 
@@ -123,12 +115,17 @@ server and rank outputs and the pod result JSON.
 
 ## Stock-driver PCI unbind and reprobe
 
-Run the strict `GuestRebind` conformance case independently of the passing CI
-matrix. It exercises both GPUs, unbinds one function through the guest's PCI
-driver sysfs interface, checks that its DRM nodes disappear while the other GPU
-stays bound, and binds it again. A fresh HIP process verifies data on both
-functions. The case fails on a guest log containing `WARNING:`, `Oops:` or
-`Kernel panic`, a failed probe or workload, or the five-minute host timeout.
+The strict `GuestRebind` controller exercises both GPUs, unbinds one PCI
+function through the driver’s sysfs interface, verifies the disappearance of
+its DRM nodes and continuity of the other GPU, and binds it again. A fresh
+HIP process verifies data on both functions. BDFs identify each GPU across
+the reprobe even when HIP assigns different ordinals. The case fails on
+`WARNING:`, `Oops:`, `Kernel panic` or unbalanced VM statistics in the
+guest log, a failed probe or workload, or the five-minute host timeout.
+
+The registered `GuestRebindQualified` case selects the driver with two
+source corrections. To reproduce the existing failure, run the same check
+with the stock image.
 
 ```sh
 python3 "$CORPUS/corpus/system-cts/run_workload.py" GuestRebind \
@@ -136,10 +133,9 @@ python3 "$CORPUS/corpus/system-cts/run_workload.py" GuestRebind \
   --guest-launcher "$PREFIX/bin/run-vfio-guest.py" --guest-inputs "$GUEST_WORK/images/inputs.json"
 ```
 
-The pinned `amdgpu-31.50` module issues `amdgpu_buddy_fini` warnings during
-removal even when the function has had no userspace clients. Its direct-load
-SDMA teardown clears the per-instance firmware buffer handles before freeing
-them. A successful post-reprobe HIP run still leaves this case failing. Rebuild
-the peer initramfs after updating the corpus so it includes the rebind step.
-[Pinned SDMA teardown](https://github.com/ROCm/amdgpu/blob/48f2f4486a8dc6122195fa8755b6a1a6ee2ad3e2/drivers/gpu/drm/amd/amdgpu/sdma_v7_1.c#L1350)
-[Instance cleanup](https://github.com/ROCm/amdgpu/blob/48f2f4486a8dc6122195fa8755b6a1a6ee2ad3e2/drivers/gpu/drm/amd/amdgpu/amdgpu_sdma.c#L188)
+Stock `amdgpu-31.50` emits two buddy allocator warnings during SDMA
+firmware teardown and reports unbalanced buffer-domain accounting when the
+KFD DRM client releases a doorbell/MMIO allocation. The guest can complete
+its fresh HIP process after both diagnostics. The corrected driver passes
+the complete rebind sequence and retains both upstream diagnostics.
+[Source fixes and scope](driver-coverage.md#qualification-limits)
