@@ -59,7 +59,8 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           repository: ROCm/rocm-systems
-          ref: develop
+          # Track develop again once it supports this suite.
+          ref: 1b5cde6b024097669a7bda7c8375fb18642340ac
           path: rocm-systems
           persist-credentials: false
           sparse-checkout: |

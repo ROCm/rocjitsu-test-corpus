@@ -14,6 +14,33 @@ import sys
 import tempfile
 
 
+def check_peer_reads(output, server):
+    guest = (output / "guest.log").read_text(errors="replace")
+    for requester, owner in ((0, 1), (1, 0)):
+        addresses = re.findall(
+            rf"peer-read: requester={requester} owner={owner} first=(0x[0-9a-f]+) result=PASS",
+            guest,
+        )
+        if len(addresses) != 1:
+            raise RuntimeError(f"Missing unique passing peer read {requester}->{owner} in {output}")
+        first = int(addresses[0], 16)
+        if first % 4096 != 4088:
+            raise RuntimeError(f"First peer read at {first:#x} does not straddle a page boundary")
+        # Each scalar load must reach the owner at its guest GPU virtual address.
+        expected = [(first + page + offset, 4) for page in (0, 4096) for offset in (0, 4, 8, 12)]
+        traced = re.findall(
+            rf"vfu: committed fabric effect request=\d+ {1250 + requester} -> {1250 + owner}: "
+            r"op=read, backing_id=[1-9]\d*, offset=\d+, bytes=(\d+), "
+            r"map_id=[1-9]\d*, gpu_va=(0x[0-9a-f]+),",
+            server,
+        )
+        if sorted((int(address, 16), int(size)) for size, address in traced) != expected:
+            raise RuntimeError(
+                f"Peer read {requester}->{owner}: expected eight four-byte reads at "
+                f"{first:#x} and {first + 4096:#x}, trace has {traced} in {output}/server.log"
+            )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -123,6 +150,7 @@ def main():
     subprocess.run([sys.executable, *command, *common], cwd=source, check=True)
     if args.case == "GuestPeer":
         log = (output / "server.log").read_text()
+        check_peer_reads(output, log)
         if not re.search(
             r"committed fabric effect request=\d+ 1251 -> 1250: "
             r"op=write, backing_id=[1-9]\d*, offset=\d+, bytes=4\b",
