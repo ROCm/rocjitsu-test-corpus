@@ -12,7 +12,7 @@ runs:
         BUILD_DIR: ${{ inputs.build-dir }}
       run: |
         cases=(VfioTransport 'Launcher\.run_vfio_guest' 'Launcher\.run_rccl_scaleout'
-               'Launcher\.run_rccl_pod_emulated_node' VfioSocketAliases)
+               'Launcher\.run_rccl_pod_emulated_node' 'Launcher\.rccl_pod_evidence' VfioSocketAliases)
         for case in "${cases[@]}"; do
           ctest --test-dir "$BUILD_DIR/tests/system-cts" --output-on-failure \
             --no-tests=error -R "^SystemCTS\.${case}$"

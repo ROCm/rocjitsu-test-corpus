@@ -1,7 +1,8 @@
 # Build the VFIO guest images
 
-The two-GPU peer refetch probe and the four-node RCCL pod boot a Linux kernel
-and separate BusyBox initramfs images. Start with the Release build and
+The two-GPU peer probe and the RCCL pods boot a Linux kernel and separate
+BusyBox initramfs images. The two-node network control and the four-node
+mixed-transport workload share the same pod image. Start with the Release build and
 environment variables in the [system CTS guide](../README.md#run-locally).
 The [workload action](../../../.github/actions/test-vfio-workloads/action.yml)
 lists the Ubuntu 24.04 packages for a cold build. The host needs sudo to
@@ -10,7 +11,7 @@ The CI host uses SDK `10.1.0a20260812`. The guest uses the public gfx1250
 userspace from `7.15.0a20260710`. In the four-guest test the August userspace
 timed out in the 64-element Broadcast after AllReduce had passed. The same
 failure reproduced on the simulator baseline `a0437a568721`.
-The suite checks every rank at both sizes before the bundle is published.
+The suite checks every rank at the sizes selected for its topology.
 
 ```sh
 # Optional: use an existing ROCm/amdgpu clone containing amdgpu-31.50.
@@ -42,6 +43,18 @@ binary, kernel, staged `amdgpu.ko`, and driver source archive. Its paths are
 relative, so `base/` and `images/` can move together. For a qualified CI
 bundle, download the workflow artifact, run `sha256sum -c guest-bundle.sha256`
 next to the tarball and extract it under `$GUEST_WORK`.
+
+`GuestNetwork` and `GuestPod` compare the rank executable's SHA-256 from
+every guest with `pod_rank_sha256` in `inputs.json`. The controller records
+`guest_rank_sha256` and `host_rank_sha256` separately in `result.json`.
+If you rebuild the local rank and reuse the bundle, the guest result still
+applies to the bundled executable. For an older bundle without the digest,
+reuse the base and regenerate the images.
+
+The controller matches each RCCL rank's PCI `busId` to the bound devices
+listed in PCI address order by the guest. Each case's channels must match
+its completed communicator. The shared `commId` must agree across ranks
+for each case and payload size.
 
 ## Historical qualification inputs
 
@@ -181,13 +194,16 @@ install -D -m 0755 /path/to/hip_owner_peer_refetch \
   | gzip -9 > /path/to/refetch-initramfs.gz
 ```
 
-Run the pod image with `scripts/run-rccl-pod-vfio.py`, the four-node manifest
+Run the pod image with the corpus RCCL controller, the four-node manifest
 `configs/gfx1250_mi455x_kmd_4node_2gpu_if.json`, and the exact external
 artifact paths. The controller checks the guest's printed module hash against
-`--driver-module`; the module staged in the image must be the same build.
+`--driver-module`. For a manually assembled image, it requires all guests
+to report the same rank executable hash. To check a specific build, also
+pass its digest with `--guest-rank-sha256`.
 
 ```sh
-python3 scripts/run-rccl-pod-vfio.py \
+python3 "$CORPUS/corpus/system-cts/launchers/rccl_pod_vfio.py" \
+  --guest-launcher "$ROCJITSU/scripts/run-vfio-guest.py" \
   --qemu /path/to/qemu-10.1-build/qemu-system-x86_64 \
   --kernel /boot/vmlinuz-6.17.0-23-generic \
   --initramfs /path/to/pod-initramfs.gz \
