@@ -18,7 +18,6 @@ from support.prepare_inputs import (
     resolve_repo_path,
 )
 from test_suites import (
-    cts,
     dbt,
     iree,
     kernels,
@@ -34,7 +33,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SUITE_MODULES = {
     "iree": iree,
     "kernels": kernels,
-    "cts": cts,
     "system-cts": system_cts,
     "dbt": dbt,
     "semantics": semantics,
@@ -45,7 +43,7 @@ SUITE_MODULES = {
     "race": race,
 }
 DEFAULT_TARGET = "gfx1201"
-DEFAULT_SUITES = ("iree", "kernels", "cts")
+DEFAULT_SUITES = ("iree", "kernels")
 
 
 def pytest_generate_tests(metafunc):

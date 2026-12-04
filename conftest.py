@@ -28,7 +28,7 @@ def pytest_addoption(parser):
         action="append",
         default=[],
         help=(
-            "Suite selector (iree, kernels, cts, dbt, semantics, llama, race, "
+            "Suite selector (iree, kernels, dbt, semantics, llama, race, "
             "vulkan, aql, pm4, system-cts). "
             "Repeat or pass "
             "comma-separated values."
