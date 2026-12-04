@@ -64,6 +64,9 @@ s_wait_alu 0xfffd
 s_nop 1
 .endif
 .endif
+.if \gfx == 1100 && \wave == 64
+s_waitcnt_depctr 0xfffd
+.endif
 v_mov_b32 v30, vcc_lo
 .if \wave == 64
 v_mov_b32 v31, vcc_hi
@@ -103,6 +106,7 @@ v_lshlrev_b32 v9, 2, v9
 v_and_b32 v11, 32, v3
 v_permlane64_b32 v12, \src
 v_cmp_eq_u32 \carry, \high*32, v11
+s_waitcnt_depctr 0xfffd
 v_cndmask_b32 v12, v12, \src, \carry
 ds_bpermute_b32 \dst, v9, v12
 .else
@@ -143,10 +147,16 @@ s_wait_dscnt 0
 .if \gfx != 950
 s_mov_b32 s12, 0x76543210
 s_mov_b32 s13, 0xfedcba98
+.if \gfx == 1201
+s_wait_alu 0xfffe
+.endif
 v_permlane16_b32 v18, v8, s12, s13
 v_permlanex16_b32 v20, v8, s12, s13
 s_mov_b32 s12, 0x67452301
 s_mov_b32 s13, 0xefcdab89
+.if \gfx == 1201
+s_wait_alu 0xfffe
+.endif
 v_permlane16_b32 v19, v8, s12, s13
 v_permlanex16_b32 v21, v8, s12, s13
 .endif
@@ -168,7 +178,7 @@ v_permlane_bcast_b32 v24, v8, 0, 32
 v_permlane_down_b32 v25, v8, 1, 32
 v_permlane_up_b32 v26, v8, 1, 32
 v_permlane_xor_b32 v27, v8, 1, 32
-s_mov_b32 s12, 0
+s_mov_b32 s12, 8
 s_wait_alu 0xfffe
 v_permlane_idx_gen_b32 v28, v3, s12
 .endif

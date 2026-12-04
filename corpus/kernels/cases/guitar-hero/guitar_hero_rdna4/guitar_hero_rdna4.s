@@ -1936,7 +1936,8 @@ v_or_b32 \dst, v8, v9
 .macro gh_wmma_float_factors salt, step, bias, f16, bf16, fp8, bf8, factor_words
 .set .Lpair\@, 0
 .rept \factor_words
-gh_wmma_float_pair \salt, 2*.Lpair\@, \step, \bias
+; Change phase after eight K elements so the three-bit pattern does not repeat.
+gh_wmma_float_pair \salt, 2*.Lpair\@+(.Lpair\@>>2), \step, \bias
 .if \f16 >= 0
 v_cvt_pkrtz_f16_f32 v[\f16+.Lpair\@], v8, v9
 .endif
@@ -28863,8 +28864,11 @@ gh_wmma_float v_wmma_f32_16x16x16_bf8_bf8, 52, 54, 64/GUITAR_HERO_WAVE_SIZE, 32,
 checkpoint 670
 
 ; Expand B to 32 K elements and use all six legal selector pairs.
+; Rotate the pairs across 16-lane K groups as well as within each group.
 v_mov_b32 v56, 0xe4d9c894
 v_and_b32 v57, 7, v3
+v_lshrrev_b32 v58, 4, v3
+v_add_nc_u32 v57, v57, v58
 v_lshlrev_b32 v57, 2, v57
 v_alignbit_b32 v56, v56, v56, v57
 gh_wmma_float_factors v11, 5, 3, 32, 36, -1, -1, 128/GUITAR_HERO_WAVE_SIZE

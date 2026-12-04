@@ -182,9 +182,10 @@ v_ldexp_f64 v[.Lreg\@:.Lreg\@+1], v[10:11], \n
 .endr
 .endm
 
-; Sample order matches the ten CTS IEEE class representatives.
-.macro gh_class_sample cc, index, f16, f32, dlo, dhi
-v_cmp_eq_u32 \cc, \index, v12
+.macro gh_class_mask_wait arch, lanes
+.if \arch == 1100 && \lanes == 64
+s_waitcnt_depctr 0xfffd
+.endif
 .ifdef GH_GFX1201_ALU_HAZARDS
 s_wait_alu 0xfffd
 .else
@@ -192,6 +193,12 @@ s_wait_alu 0xfffd
 s_nop 1
 .endif
 .endif
+.endm
+
+; Sample order matches the ten CTS IEEE class representatives.
+.macro gh_class_sample cc, arch, lanes, index, f16, f32, dlo, dhi
+v_cmp_eq_u32 \cc, \index, v12
+gh_class_mask_wait \arch, \lanes
 v_mov_b32 v14, \f16
 v_cndmask_b32 v8, v8, v14, \cc
 v_mov_b32 v14, \f32
@@ -208,45 +215,27 @@ v_mov_b32 v8, 0
 v_mov_b32 v9, 0
 v_mov_b32 v10, 0
 v_mov_b32 v11, 0
-gh_class_sample \cc, 1, 0x8000, 0x80000000, 0, 0x80000000
-gh_class_sample \cc, 2, 0x3c00, 0x3f800000, 0, 0x3ff00000
-gh_class_sample \cc, 3, 0xbc00, 0xbf800000, 0, 0xbff00000
-gh_class_sample \cc, 4, 1, 1, 1, 0
-gh_class_sample \cc, 5, 0x8001, 0x80000001, 1, 0x80000000
-gh_class_sample \cc, 6, 0x7c00, 0x7f800000, 0, 0x7ff00000
-gh_class_sample \cc, 7, 0xfc00, 0xff800000, 0, 0xfff00000
-gh_class_sample \cc, 8, 0x7c01, 0x7f800001, 1, 0x7ff00000
-gh_class_sample \cc, 9, 0x7e00, 0x7fc00000, 0, 0x7ff80000
+gh_class_sample \cc, \arch, \lanes, 1, 0x8000, 0x80000000, 0, 0x80000000
+gh_class_sample \cc, \arch, \lanes, 2, 0x3c00, 0x3f800000, 0, 0x3ff00000
+gh_class_sample \cc, \arch, \lanes, 3, 0xbc00, 0xbf800000, 0, 0xbff00000
+gh_class_sample \cc, \arch, \lanes, 4, 1, 1, 1, 0
+gh_class_sample \cc, \arch, \lanes, 5, 0x8001, 0x80000001, 1, 0x80000000
+gh_class_sample \cc, \arch, \lanes, 6, 0x7c00, 0x7f800000, 0, 0x7ff00000
+gh_class_sample \cc, \arch, \lanes, 7, 0xfc00, 0xff800000, 0, 0xfff00000
+gh_class_sample \cc, \arch, \lanes, 8, 0x7c01, 0x7f800001, 1, 0x7ff00000
+gh_class_sample \cc, \arch, \lanes, 9, 0x7e00, 0x7fc00000, 0, 0x7ff80000
 .irp mask,1,2,4,8,16,32,64,128,256,512
 v_mov_b32 v13, \mask
 v_cmp_class_f16 \cc, v8\half, v13\half
-.ifdef GH_GFX1201_ALU_HAZARDS
-s_wait_alu 0xfffd
-.else
-.ifdef GH_GFX9_ALU_HAZARDS
-s_nop 1
-.endif
-.endif
+gh_class_mask_wait \arch, \lanes
 v_cndmask_b32 v14, 0, v13, \cc
 v_or_b32 v16, v16, v14
 v_cmp_class_f32 \cc, v9, v13
-.ifdef GH_GFX1201_ALU_HAZARDS
-s_wait_alu 0xfffd
-.else
-.ifdef GH_GFX9_ALU_HAZARDS
-s_nop 1
-.endif
-.endif
+gh_class_mask_wait \arch, \lanes
 v_cndmask_b32 v14, 0, v13, \cc
 v_or_b32 v17, v17, v14
 v_cmp_class_f64 \cc, v[10:11], v13
-.ifdef GH_GFX1201_ALU_HAZARDS
-s_wait_alu 0xfffd
-.else
-.ifdef GH_GFX9_ALU_HAZARDS
-s_nop 1
-.endif
-.endif
+gh_class_mask_wait \arch, \lanes
 v_cndmask_b32 v14, 0, v13, \cc
 v_or_b32 v18, v18, v14
 .endr
@@ -254,24 +243,12 @@ gh_quarter_inputs v8, \cc, 0xf609f408, 0xfe081203, 0x08ed0c10, 0x0202fcfc, 0xf90
 .if \lanes == 64
 gh_quarter_inputs v9, \cc, 0xf9fdf014, 0x0e0b0812, 0xff08fbf7, 0x0c0314ee, 0xf5f0f5ee, 0x05ef1310, 0xf2edf5f9, 0x0cf305f6
 v_cmp_ge_u32 \cc, v3, 32
-.ifdef GH_GFX1201_ALU_HAZARDS
-s_wait_alu 0xfffd
-.else
-.ifdef GH_GFX9_ALU_HAZARDS
-s_nop 1
-.endif
-.endif
+gh_class_mask_wait \arch, \lanes
 v_cndmask_b32 v8, v8, v9, \cc
 .endif
 v_mov_b32 v9, 0x3ff
 v_cmp_class_f32 \cc, v8, v9
-.ifdef GH_GFX1201_ALU_HAZARDS
-s_wait_alu 0xfffd
-.else
-.ifdef GH_GFX9_ALU_HAZARDS
-s_nop 1
-.endif
-.endif
+gh_class_mask_wait \arch, \lanes
 v_cndmask_b32 v19, 0, 1, \cc
 
 ; Original ordered-equality pattern, comparing lane modulo 4 and modulo 5.
@@ -288,13 +265,7 @@ v_sub_nc_u32 v9, v3, v9
 v_cvt_f32_u32 v8, v8
 v_cvt_f32_u32 v9, v9
 v_cmp_eq_f32 \cc, v8, v9
-.ifdef GH_GFX1201_ALU_HAZARDS
-s_wait_alu 0xfffd
-.else
-.ifdef GH_GFX9_ALU_HAZARDS
-s_nop 1
-.endif
-.endif
+gh_class_mask_wait \arch, \lanes
 v_cndmask_b32 v20, 0, 1, \cc
 .endm
 

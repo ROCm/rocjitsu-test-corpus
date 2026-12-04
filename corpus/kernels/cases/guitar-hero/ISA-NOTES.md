@@ -26,6 +26,14 @@ Development-time manual captures on R9700 covered 1, 7 and 256 groups, including
 manual qualification, not committed automated tests. Checkpoints 639–640
 exercise packed-dot DPP permutations. The shipped smoke has no hardware oracle.
 
+At checkpoint 658 (`global_load_tr_b64`), manual R9700 and rocjitsu
+(`e1fcace5d62`) wave64 captures disagree on the placement of 32 lanes.
+For example, v20 in lane 8 is `1c181410` on hardware and `2c282420` in
+simulation. Lane 32 shows the reverse. A standalone probe with
+non-overlapping eight-byte rows reproduced the swap. The rolling digests
+diverge through checkpoint 683 for all three seeds. For seed index 0,
+raw register dumps agree again from checkpoint 659 onward.
+
 ## RDNA3
 
 The gfx1100 wave32 port was exercised on W7900 during development. Its audit
@@ -139,9 +147,11 @@ observes nearest-even narrowing under the default round mode, separately from
 multiplication; fixed rounding independently of MODE is not checked.
 
 Scheduling is explicit: native entry issues an unclaused VMEM prefetch and sets
-REPLAY_MODE; TRANS and V_PERM_PK16 have V_NOP successors, and V_PERM_PK16 sites
-run under full EXEC; all 131 matrix sites
-have eight VALU slots before dependent access. End padding uses S_CODE_END.
+REPLAY_MODE. The scheduling test checks V_NOP successors for TRANS and
+V_PERM_PK16 instructions written directly in `guitar_hero_cdna5.s`,
+excluding expansions from shared includes. V_PERM_PK16 sites run under
+full EXEC. All 131 matrix sites have eight VALU slots before dependent
+access. End padding uses S_CODE_END.
 Vector-store/scalar-load observations use SE scope, completion waits and cache
 invalidation. These ISA/LLVM-based guards are structurally checked, without
 claiming complete physical pipeline qualification.
@@ -166,8 +176,7 @@ Two assembler-supported `v_cvt_pk_f16_f32` DPP forms remain excluded because the
 qualification decoder rejects them; the ordinary form is included.
 
 The kernel exercises tensor DMA, asynchronous copies to LDS, and transpose
-loads from global memory and LDS. The separate [cluster-memory case](../cluster-memory/)
-covers cluster dispatch.
+loads from global memory and LDS.
 
 Checkpoint 852 records one DWORD for a 16-byte buffer load with eight bytes
 remaining. This matches the hardware observation recorded in rocjitsu's buffer

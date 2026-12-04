@@ -44,7 +44,6 @@ Collected kernel cases:
 | `guitar-hero/guitar_hero_cdna3` | `gfx942`, wave64 | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_cdna4` | `gfx950`, wave64 | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_cdna5` | `gfx1250`, wave32 | Launch and workgroup-consistency smoke |
-| `cluster-memory` | `gfx1250` | Clustered-launch outputs checked against expected values |
 | `hip-stream-k/simple_streamk` | CDNA3 | Pass |
 | `hip-stream-k/two_tile_streamk` | CDNA3 | Pass |
 | `hip-matmul/matmul` | CDNA3 | Bug |
@@ -189,7 +188,6 @@ corpus: HIP runtime, rocPRIM/rocThrust, rocBLAS, and hipBLAS.
 options below.
 
 `KERNEL_CORPUS_ENABLE_GUITAR_HERO=ON` needs `hip` and the SDK assembler and `ld.lld`.
-`KERNEL_CORPUS_ENABLE_CLUSTER_MEMORY=ON` needs `hip` and targets `gfx1250`.
 `KERNEL_CORPUS_ENABLE_HIP_STREAMK=ON` needs `hip`, `rocThrust`/`rocPRIM`, and
 `rocBLAS` for validation.
 `KERNEL_CORPUS_ENABLE_HIP_MATMUL=ON` needs `hip`.

@@ -1053,6 +1053,8 @@ v_mov_b32 v9, \b
 v_mov_b32 v10, \c
 v_mov_b32 v11, \d
 global_store_b128 v54, v[8:11], s[22:23] offset:\offset scope:SCOPE_SE
+; Keep this store's input registers valid until replay can no longer use them.
+s_wait_xcnt 0
 .endm
 
 .macro gh_cts_scalar_load op, destination, offset, words
@@ -1602,6 +1604,8 @@ global_store_b128 v62, v[16:19], s[6:7] offset:0
 global_store_b128 v62, v[20:23], s[6:7] offset:16
 global_store_b128 v62, v[24:27], s[6:7] offset:32
 global_store_b128 v62, v[28:31], s[6:7] offset:48
+; Keep the trace address live until replay is clear, then reuse v62.
+s_wait_xcnt 0
 .Lno_trace\@:
 ; Observe every result lane at the checkpoint boundary.
 fold_results
@@ -25228,10 +25232,10 @@ s_lshl_b32 s12, ttmp9, 12
 s_wait_alu 0xfffe
 s_add_u32 s14, s14, s12
 s_addc_u32 s15, s15, 0
-; Each wave owns a 256-byte span for the 160-byte CTS scalar-load input.
+; Use one 2 KiB workspace slice per wave for the 160-byte scalar input.
 v_readfirstlane_b32 s21, v0
 s_wait_alu 0xf1ff
-s_lshl_b32 s21, s21, 3
+s_lshl_b32 s21, s21, 6
 s_add_u32 s22, s14, s21
 s_addc_u32 s23, s15, 0
 s_wait_alu 0xfffe
@@ -60961,7 +60965,7 @@ set_exec -1
 ; vop3 plain: vpermlaneidxgenb32
 v_mov_b32 v64, 0x3f800000
 v_xor_b32 v64, v64, v3
-s_mov_b32 s22, 0x3f800000
+s_mov_b32 s22, 8
 s_mov_b32 m0, 0
 s_wait_alu 0xfffe
 v_mov_b32 v24, 0xa5a5a5a5
@@ -63182,6 +63186,7 @@ v_add_nc_u32 v56, .Lasync_offset\@, v57
 .else
 \op\()_b\width v56, v55, s[14:15]
 .endif
+s_wait_xcnt 0
 .set .Lasync_offset\@, .Lasync_offset\@+32
 .endr
 s_wait_asynccnt 0
@@ -63302,6 +63307,7 @@ v_lshlrev_b32 v36, 3, v3
 gh_transpose_pack 4, 16, 1, \trial
 .ifc \space,global
 global_store_b64 v36, v[64:65], s[14:15]
+s_wait_xcnt 0
 .else
 ds_store_b64 v36, v[64:65]
 .endif
@@ -63309,6 +63315,7 @@ v_mad_u32_u24 v37, v3, 12, 256
 gh_transpose_pack 6, 16, 1, \trial
 .ifc \space,global
 global_store_b96 v37, v[64:66], s[14:15]
+s_wait_xcnt 0
 .else
 ds_store_b96 v37, v[64:66]
 .endif
@@ -63332,6 +63339,7 @@ v_mad_u32_u24 v39, v10, 2, 896
 gh_transpose_pack 16, 8, 1, \trial
 .ifc \space,global
 global_store_b128 v39, v[64:67], s[14:15]
+s_wait_xcnt 0
 v_add_nc_u32 v38, 640, v10
 gh_transpose_pack 8, 8, 1, \trial
 global_store_b64 v38, v[64:65], s[14:15]
@@ -63405,6 +63413,7 @@ v_add_nc_u32 v64, 0x13121110, v64
 v_add_nc_u32 v65, 0x04040404, v64
 ds_store_b64 v38, v[64:65]
 global_store_b64 v38, v[64:65], s[14:15]
+s_wait_xcnt 0
 
 v_mad_u32_u24 v39, v3, 16, 896
 v_mul_lo_u32 v64, 0x00080008, v3
@@ -63430,6 +63439,7 @@ s_cbranch_scc0 .Llinear_global_done
 s_wait_storecnt 0
 global_load_tr8_b64 v[22:23], v38, s[14:15]
 global_load_tr16_b128 v[24:27], v39, s[14:15]
+s_wait_xcnt 0
 ; The other CTS wrapper also used the element-scaled address form.
 v_lshrrev_b32 v38, 4, v39
 global_load_tr16_b128 v[28:31], v38, s[14:15] scale_offset
@@ -63817,6 +63827,7 @@ gh_tr8_iu8_pack 64, v9, 3, \tile
 gh_tr8_iu8_pack 66, v10, 7, \tile
 global_store_b64 v38, v[64:65], s[14:15] offset:256*\tile
 global_store_b64 v38, v[66:67], s[14:15] offset:1024+256*\tile
+s_wait_xcnt 0
 .endr
 s_wait_storecnt 0
 .irp tile,0,1,2,3
@@ -63873,6 +63884,7 @@ v_or_b32 v11, 0xcafe, v11
 v_cndmask_b32 v65, v65, v11, vcc_lo
 .endif
 global_store_b64 v38, v[64:65], s[14:15] offset:\offset scope:SCOPE_SE
+s_wait_xcnt 0
 .endm
 
 .macro gh_buffer_descriptor offset, records, stride=0, flags=0
@@ -64018,6 +64030,7 @@ v_not_b32 v40, \source
 .set .Lbyte\@, 0
 .rept 4
 scratch_store_b8 off, v40, off offset:\offset+.Lbyte\@
+s_wait_xcnt 0
 v_lshrrev_b32 v40, 8, v40
 .set .Lbyte\@, .Lbyte\@+1
 .endr
@@ -64254,6 +64267,7 @@ v_mad_u32_u24 v9, v3, 29, 1
 v_add_nc_u32 v10, .Lbyte\@*17, v9
 gh_transpose_pack 8, 4, 17, 0
 global_store_b32 v38, v64, s[14:15] offset:.Lbyte\@
+s_wait_xcnt 0
 .set .Lbyte\@, .Lbyte\@+4
 .endr
 .irp reg,64,65,66,67
@@ -64337,6 +64351,7 @@ v_lshlrev_b32 v38, 2, v3
 v_add_nc_u32 v40, .Lword\@, v3
 v_xor_b32 v40, 0x31000000+(\swizzle<<24), v40
 global_store_b32 v38, v40, s[14:15] offset:4*.Lword\@
+s_wait_xcnt 0
 .set .Lword\@, .Lword\@+32
 .endr
 s_wait_storecnt 0
@@ -64433,6 +64448,7 @@ v_mov_b32 v11, 0x78678001
 v_cndmask_b32 v64, v64, v11, vcc_lo
 .endif
 global_store_b32 v38, v64, s[14:15] offset:.Lbyte\@
+s_wait_xcnt 0
 .set .Lbyte\@, .Lbyte\@+4
 .endr
 s_wait_storecnt 0
@@ -64661,22 +64677,28 @@ v_lshlrev_b32 v38, 2, v3
 v_add_nc_u32 v10, 16, v38
 gh_transpose_pack 8, 4, 1, 0
 global_store_b32 v38, v64, s[14:15] scope:SCOPE_SYS
+s_wait_xcnt 0
 v_lshlrev_b32 v39, 1, v3
 v_add_nc_u32 v64, 0x4100, v3
 global_store_b16 v39, v64, s[14:15] offset:128 scope:SCOPE_SYS
+s_wait_xcnt 0
 v_add_nc_u32 v64, 0x51000000, v3
 global_store_b32 v38, v64, s[14:15] offset:256 scope:SCOPE_SYS
+s_wait_xcnt 0
 v_add_nc_u32 v64, 32, v64
 global_store_b32 v38, v64, s[14:15] offset:384 scope:SCOPE_SYS
+s_wait_xcnt 0
 v_lshlrev_b32 v39, 3, v3
 v_mov_b32 v65, 0x52000000
 .irp start,0,32,64,96,128,160
 v_add_nc_u32 v64, \start, v3
 global_store_b64 v39, v[64:65], s[14:15] offset:512+8*\start scope:SCOPE_SYS
+s_wait_xcnt 0
 .endr
 set_exec 0xff
 v_mov_b32 v64, 0xa5c39e71
 global_store_b32 v38, v64, s[14:15] offset:2048 scope:SCOPE_SYS
+s_wait_xcnt 0
 set_exec 0x3f
 v_add_nc_u32 v64, 0x61000000, v3
 ds_store_b32 v38, v64 offset:384
@@ -64729,6 +64751,7 @@ v_mov_b32 v64, \value
 ds_store_b32 v38, v64 offset:\offset
 .else
 global_store_b32 v38, v64, s[14:15] offset:\offset scope:SCOPE_SYS
+s_wait_xcnt 0
 .endif
 set_exec -1
 .endm
@@ -64769,9 +64792,11 @@ s_wait_asynccnt 0
 set_exec 0x3ff
 ds_load_b32 v16, v38
 global_load_b32 v18, v38, s[14:15] offset:128 scope:SCOPE_SYS
+s_wait_xcnt 0
 set_exec 0xfff
 ds_load_b32 v17, v38 offset:64
 global_load_b32 v19, v38, s[14:15] offset:192 scope:SCOPE_SYS
+s_wait_xcnt 0
 set_exec 1
 ds_load_b64 v[20:21], v38 offset:320
 s_wait_dscnt 0
@@ -64995,6 +65020,11 @@ v_nop
 checkpoint 884
 
 .include "float_atomics.inc"
+; The tensor cases execute in wave 0. Wait for both waves before the F32
+; atomics at the start of this helper reuse the same workgroup workspace.
+s_wait_storecnt 0
+s_barrier_signal -1
+s_barrier_wait -1
 gh_float_atomics 1250, 32, ttmp9
 checkpoint 885
 

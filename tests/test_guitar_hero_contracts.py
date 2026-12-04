@@ -57,7 +57,8 @@ def test_cdna5_scheduling_contract():
         "s_setreg_imm32_b32 hwreg(HW_REG_WAVE_MODE, 25, 1), 1",
     ]
     # ISA 5.7.2 requires a VALU gap before TRANS source reuse/result use.
-    # Explicit nops also protect macro-expanded source reloads and branch paths.
+    # Check the instructions written directly in this file. Shared include
+    # expansions have their own instruction sequences.
     trans = re.compile(
         r"v_(?:s_)?(?:rcp(?:_iflag)?|rsq|sqrt|exp|log|sin|cos|tanh)_"
         r"(?:f16|bf16|f32|f64)(?:_e32|_e64|_dpp)*\b"

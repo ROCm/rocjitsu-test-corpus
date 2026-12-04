@@ -5,8 +5,7 @@
     "cache_variables": {
       "KERNEL_CORPUS_ENABLE_HIPKITTENS": "ON",
       "KERNEL_CORPUS_ENABLE_ROCBLAS": "ON",
-      "KERNEL_CORPUS_ENABLE_GUITAR_HERO": "ON",
-      "KERNEL_CORPUS_ENABLE_CLUSTER_MEMORY": "ON"
+      "KERNEL_CORPUS_ENABLE_GUITAR_HERO": "ON"
     }
   },
   "skip_compile_tests": [],

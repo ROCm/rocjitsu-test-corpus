@@ -262,8 +262,9 @@ The gfx1250 [Guitar Hero case](corpus/kernels/cases/guitar-hero/README.md)
 smoke-tests scalar, buffer, global/FLAT, scratch, LDS, atomic, block,
 asynchronous, transpose, and tensor memory instructions. Each workgroup's
 checkpoint digests are compared with group zero. The
-[HIP cluster integration case](corpus/kernels/cases/cluster-memory/) checks the
-clustered-launch outputs against expected values.
+[gfx1250 cluster load program](corpus/semantics/gfx1250/test_cases/cluster_load_test.hip)
+exercises clustered HIP launches. Rocjitsu simulation tests verify the
+per-workgroup async LDS payloads and multicast masks.
 
 Rocjitsu's companion unit tests keep independent checks for native behavior
 such as scalar-load extension, buffer bounds, unaligned scratch, LDS atomics,
