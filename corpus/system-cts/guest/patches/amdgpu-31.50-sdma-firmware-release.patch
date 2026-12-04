@@ -1,0 +1,15 @@
+--- a/drivers/gpu/drm/amd/amdgpu/sdma_v7_1.c
++++ b/drivers/gpu/drm/amd/amdgpu/sdma_v7_1.c
+@@ -1356,10 +1356,10 @@
+ 		amdgpu_ring_fini(&adev->sdma.instance[i].ring);
+ 
+ 	amdgpu_sdma_sysfs_reset_mask_fini(adev);
+-	amdgpu_sdma_destroy_inst_ctx(adev, true);
+-
+ 	if (adev->firmware.load_type == AMDGPU_FW_LOAD_DIRECT)
+ 		sdma_v7_1_inst_free_ucode_buffer(adev, adev->sdma.sdma_mask);
++
++	amdgpu_sdma_destroy_inst_ctx(adev, true);
+ 
+ 	kfree(adev->sdma.ip_dump);
+ 

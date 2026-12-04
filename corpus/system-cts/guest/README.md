@@ -24,27 +24,37 @@ uv pip install --python "$GUEST_WORK/guest-sdk/bin/python" --prerelease allow \
   --index-url https://rocm.nightlies.amd.com/whl-multi-arch/ -r "$guest/requirements.txt"
 "$GUEST_WORK/guest-sdk/bin/rocm-sdk" init
 guest_sdk=$("$GUEST_WORK/guest-sdk/bin/rocm-sdk" path --root)
-ROCM_PATH="$guest_sdk" LD_LIBRARY_PATH="$guest_sdk/lib" python3 "$guest/build_images.py" \
-  --base "$GUEST_WORK/base" --rocm "$guest_sdk" --rank "$BUILD/rccl/hip_rccl_gfx1250_test" \
-  --ip-discovery "$IP_DISCOVERY" \
-  --output "$GUEST_WORK/images"
+for profile in stock qualified; do
+  image_dir=images
+  if [ "$profile" = qualified ]; then image_dir=rebind; fi
+  ROCM_PATH="$guest_sdk" LD_LIBRARY_PATH="$guest_sdk/lib" python3 "$guest/build_images.py" \
+    --base "$GUEST_WORK/base" --rocm "$guest_sdk" --rank "$BUILD/rccl/hip_rccl_gfx1250_test" \
+    --driver-profile "$profile" --output "$GUEST_WORK/$image_dir"
+done
 ```
 
 The base builder checks five pinned Ubuntu package SHA-256 hashes, builds
-the unmodified AMDGPU DKMS sources against those headers, and compiles QEMU
-10.1.0 with the simulator's three PCIe patches and TCG. It records checksums
-for the installed QEMU, ROMs, kernel, modules, and driver source archive.
-The image builder verifies those checksums, generates the modeled firmware and
-IP discovery table, builds the HIP peer probe, and stages the selected build's
-RCCL rank binary with its runtime libraries and gfx1250 device code. Each
-builder takes a new output directory. Reuse the base for subsequent builds and
-generate fresh images when the workload, simulator, or SDK changes.
+QEMU 10.1.0 with the simulator's PCIe and MSI-X patches, and builds the
+stock AMDGPU module against the pinned guest headers. It also exports and
+builds the same driver with two source corrections under `base/qualified/`.
+One frees SDMA microcode before destroying its handles. The other sets the
+placement for KFD doorbell and MMIO buffers before the GEM handle charges
+them to the VM. The qualified source archive includes the upstream commit,
+patches and exact source used to build the module. Both builds use the same
+kernel and companion modules. [Source and qualification evidence](../driver-coverage.md#qualification-limits)
+
+The image builder verifies the base checksums, generates the five modeled
+firmware files, builds the HIP probes, and stages the corpus RCCL rank binary
+with its runtime libraries and gfx1250 device code. The guest driver's
+`amdgpu.discovery=1` reads the discovery table directly from the PCI
+device. Each image contains the module for its selected profile. Stock is
+the default. Use the qualified image for `GuestRebindQualified`. Each
+builder takes a new output directory.
 
 Set `QEMU_PATCH_SCRIPT` to the selected simulator revision’s `scripts/apply-qemu-pcie-fixes.sh`.
-Set `IP_DISCOVERY` to the matching `rj-ip-discovery` executable from its test tools.
-The generated `images/inputs.json` points to both initramfs files, the QEMU
-binary, kernel, staged `amdgpu.ko`, and driver source archive. Its paths are
-relative, so `base/` and `images/` can move together. For a qualified CI
+Each generated `inputs.json` identifies the selected driver profile, its
+module and source archive, the QEMU binary, kernel and both initramfs files.
+Relative paths allow `base/`, `images/` and `rebind/` to move together. For a qualified CI
 bundle, download the workflow artifact, run `sha256sum -c guest-bundle.sha256`
 next to the tarball and extract it under `$GUEST_WORK`.
 
@@ -81,11 +91,12 @@ The reported 2026-10-15 and 2026-10-19 **final** VFIO pod runs used:
 | Linux image and headers | `6.17.0-23-generic` | Guest `vmlinuz` and matching module build tree |
 | ROCm guest user stack | HIP `7.14.60850-0000000`, ROCr `1.21`, RCCL `2.30.4-HEAD:2b22ab0` | Rank binary and runtime libraries |
 
-Apply the three patches in `patches/qemu/10.1/` with
+Apply the current patches in `patches/qemu/10.1/` with
 `scripts/apply-qemu-pcie-fixes.sh` to a **clean** checkout at the pinned QEMU
 commit. They preserve the VFIO-user class code, supply a valid XIO3130
-downstream LinkCap, and advertise opt-in root/switch AtomicOp support for
-implemented guest-RAM atomics. They add no private VFIO-user protocol. For
+downstream LinkCap, advertise opt-in root/switch AtomicOp support for
+implemented guest-RAM atomics, and expose locally pending MSI-X vectors in
+the guest-visible PBA. For
 example, from the rocjitsu source directory:
 
 ```sh
@@ -153,14 +164,12 @@ Use the compiled module staged in the guest for `driver_module`.
 
 The functional model uses five small firmware-format fixtures for this tag.
 Their fields and sentinel bytes reproduce the historical guest input hashes.
-Generate them in the guest's firmware directory, then generate the IP
-discovery table with the same rocjitsu build that will serve the guest.
+Generate them in the guest's firmware directory. The stock driver reads
+the IP discovery table from the PCI device at boot.
 
 ```sh
 python3 "$CORPUS/corpus/system-cts/guest/firmware_fixtures.py" \
   --output "$GUEST_WORK/base/lib/firmware/amdgpu"
-"$BUILD/tools/rj-ip-discovery/rj-ip-discovery" gfx1250 \
-  "$GUEST_WORK/base/lib/firmware/amdgpu/ip_discovery.bin"
 ```
 
 ## Build and pack the guest payloads
@@ -171,15 +180,14 @@ image must include its loader and the transitive HIP/ROCr libraries:
 ```sh
 hipcc --offload-arch=gfx1250 -O2 \
   -o /path/to/hip_owner_peer_refetch "$CORPUS"/corpus/system-cts/guest/hip_owner_peer_refetch.cpp
-cmake --build build-vfio --target hip_rccl_gfx1250_test_target
+cmake --build "$BUILD/rccl" --target hip_rccl_gfx1250_test
 hipcc --offload-arch=gfx1250 -O2 \
   -o /path/to/hip_copy_roundtrip "$CORPUS"/corpus/system-cts/guest/hip_copy_roundtrip.cpp
 ```
 
 Start from a compatible guest staging root containing BusyBox, the matching
 kernel modules and firmware, network applets, ROCm libraries, and their ELF
-dependencies. `docs/qemu-vfio.md` explains the firmware inventory and
-`rj-ip-discovery` output. The pod init reads `/modules/load-order`, expects
+dependencies. `docs/qemu-vfio.md` explains the firmware inventory and modeled discovery table. The pod init reads `/modules/load-order`, expects
 the relocated libraries under `/opt/rocm/lib` or the historical
 `/opt/rocm/core-7.14/lib`, and runs the rank binary at the path below.
 Pack the peer image separately with the same module list, the peer refetch
@@ -193,7 +201,7 @@ builds virtio PCI and virtio networking into the kernel.
 mkdir -p /path/to/pod-root /path/to/refetch-root
 cp -a /path/to/compatible-base-root/. /path/to/pod-root/
 install -D -m 0755 "$CORPUS"/corpus/system-cts/guest/rccl_pod_init /path/to/pod-root/init
-install -D -m 0755 build-vfio/tests/hip_rccl_gfx1250_test \
+install -D -m 0755 "$BUILD/rccl/hip_rccl_gfx1250_test" \
   /path/to/pod-root/opt/rocjitsu/bin/hip_rccl_gfx1250_test
 install -D -m 0755 /path/to/hip_copy_roundtrip \
   /path/to/pod-root/opt/rocjitsu/bin/hip_copy_roundtrip
@@ -227,7 +235,7 @@ python3 "$CORPUS/corpus/system-cts/launchers/rccl_pod_vfio.py" \
   --config configs/gfx1250_mi455x_kmd_4node_2gpu_if.json \
   --driver-module /path/to/driver-tree/usr/src/amdgpu-7.1.3-2390945.24.04/amd/amdgpu/amdgpu.ko \
   --driver-package /path/to/amdgpu-dkms_7.1.3.31500000-2390945.24.04_all.deb \
-  --rank-binary build-vfio/tests/hip_rccl_gfx1250_test \
+  --rank-binary "$BUILD/rccl/hip_rccl_gfx1250_test" \
   --output /tmp/rocjitsu-pod-vfio --timeout 600
 ```
 
@@ -245,7 +253,7 @@ python3 scripts/run-vfio-guest.py \
   --node node0 --socket /tmp/refetch-vfio/gpu0.sock \
   --socket /tmp/refetch-vfio/gpu1.sock \
   --output /tmp/refetch-vfio --accel tcg --memory 12G \
-  --append 'console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=2 amdgpu.emu_mode=1 amdgpu.fw_load_type=0 amdgpu.vm_update_mode=0 amdgpu.gpu_recovery=0 amdgpu.vramlimit=1024 amdgpu.ip_block_mask=0x3f' \
+  --append 'console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=1 amdgpu.emu_mode=1 amdgpu.fw_load_type=0 amdgpu.vm_update_mode=0 amdgpu.gpu_recovery=0 amdgpu.vramlimit=1024 amdgpu.ip_block_mask=0x3f' \
   --expect-log 'guest: owner-peer-refetch PASS' \
   --expect-log 'guest: SDMA page-table copies observed=' \
   --reject-log 'guest: owner-peer-refetch FAIL'

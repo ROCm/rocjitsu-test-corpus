@@ -3,11 +3,16 @@
 
 """Checks for the evidence collected by the guest workload runner."""
 
+from contextlib import redirect_stderr
+import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_workload
@@ -120,6 +125,62 @@ class PeerTest(unittest.TestCase):
         ):
             with self.subTest(tail=tail), self.assertRaises(RuntimeError):
                 run_workload.check_peer_effects(self.output, server + tail, self.config, runs=1)
+
+    def rebind(self, case, profile, diagnostic=""):
+        manifest = self.output / "inputs.json"
+        inputs = {name: __file__ for name in ("qemu", "kernel", "peer_initramfs")}
+        inputs["driver_profile"] = profile
+        manifest.write_text(json.dumps(inputs))
+        argv = [
+            "run_workload.py", case,
+            "--rocjitsu", __file__,
+            "--guest-launcher", __file__,
+            "--config-dir", str(self.output),
+            "--guest-inputs", str(manifest),
+        ]
+
+        def replay(command, *, check):
+            self.assertTrue(check)
+            guest, server = peer_logs(2)
+            guest += f"\n{diagnostic}\nguest: rebind workloads complete"
+            output = Path(command[command.index("--output") + 1])
+            output.mkdir()
+            (output / "guest.log").write_text(guest)
+            summary = "\nvfu: fabric effect trace captured=34, dropped=0"
+            (output / "server.log").write_text(server + summary)
+            # The guest launcher applies these filters as literal substrings.
+            for option, value in zip(command, command[1:]):
+                if option == "--expect-log":
+                    self.assertIn(value, guest)
+                if option == "--reject-log" and value in guest:
+                    raise subprocess.CalledProcessError(1, command)
+
+        with (
+            mock.patch.object(sys, "argv", argv),
+            mock.patch.dict(os.environ, ROCJITSU_CTS_LOG_DIR=str(self.output)),
+            mock.patch.object(subprocess, "run", side_effect=replay),
+        ):
+            return run_workload.main()
+
+    def test_rebind_rejects_vm_accounting_diagnostic_alone(self):
+        self.assertEqual(self.rebind("GuestRebind", "stock"), 0)
+        diagnostic = (
+            f"amdgpu {GPU}: VM memory stats for proc hip(42) task hip(42) is non-zero when fini"
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.rebind("GuestRebind", "stock", diagnostic)
+
+    def test_rebind_profiles_are_not_interchangeable(self):
+        self.assertEqual(self.rebind("GuestRebindQualified", "qualified"), 0)
+        for case, wrong, required in (
+            ("GuestRebind", "qualified", "stock"),
+            ("GuestRebindQualified", "stock", "qualified"),
+        ):
+            with self.subTest(case=case), redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as error:
+                    self.rebind(case, wrong)
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn(f"requires the {required} driver manifest", stderr.getvalue())
 
 
 if __name__ == "__main__":

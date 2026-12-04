@@ -143,6 +143,7 @@ def main():
             "EmulatedPod",
             "GuestPeer",
             "GuestRebind",
+            "GuestRebindQualified",
             "GuestRecovery",
             "GuestLimitedVram",
             "GuestNetwork",
@@ -203,6 +204,12 @@ def main():
                 )
             manifest = args.guest_inputs.resolve(strict=True)
             inputs = json.loads(manifest.read_text())
+            if args.case == "GuestRebindQualified":
+                if inputs.get("driver_profile") != "qualified":
+                    parser.error("GuestRebindQualified requires the qualified driver manifest")
+                args.case = "GuestRebind"
+            elif inputs.get("driver_profile", "stock") != "stock":
+                parser.error(f"{args.case} requires the stock driver manifest")
 
             def artifact(name):
                 return (manifest.parent / inputs[name]).resolve(strict=True)
@@ -288,7 +295,8 @@ def main():
                 if recovery:
                     command.extend(["--expect-log", "guest: checked pending bit on masked vector zero"])
                 if args.case == "GuestRebind":
-                    command.extend(["--reject-log", "WARNING:", "--reject-log", "Oops:"])
+                    for warning in ("WARNING:", "Oops:", "is non-zero when fini"):
+                        command.extend(["--reject-log", warning])
             else:
                 provenance = [
                     key for key in ("driver_source", "driver_package") if key in inputs

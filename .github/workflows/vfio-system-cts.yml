@@ -111,7 +111,7 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           cd "$RUNNER_TEMP/vfio-cts"
-          tar -czf guest-bundle.tar.gz base images
+          tar -czf guest-bundle.tar.gz base images rebind
           sha256sum guest-bundle.tar.gz > guest-bundle.sha256
       - name: Upload the qualified guest bundle
         if: github.event_name != 'pull_request'

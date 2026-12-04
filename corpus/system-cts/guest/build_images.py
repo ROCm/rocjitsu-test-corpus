@@ -102,6 +102,13 @@ def build(args):
         shutil.copy2(busybox, root / "bin/busybox")
         (root / "etc/hosts").write_text("127.0.0.1 localhost\n")
         shutil.copytree(base / "modules", root / "modules")
+        module = base / "modules/amdgpu.ko"
+        source = base / "amdgpu-source.tar.gz"
+        if args.driver_profile == "qualified":
+            module = base / "qualified/amdgpu.ko"
+            source = base / "qualified/amdgpu-source.tar.gz"
+            shutil.copyfile(module, root / "modules/amdgpu.ko")
+        source = source.resolve(strict=True)
         firmware = root / "lib/firmware/amdgpu"
         generate(firmware)
         ids = Path("/usr/share/libdrm/amdgpu.ids")
@@ -127,14 +134,15 @@ def build(args):
             )
         libraries = {}
         inputs = {
-            key: os.path.relpath(base / path, out)
+            key: os.path.relpath(path, out)
             for key, path in (
-                ("qemu", "qemu/bin/qemu-system-x86_64"),
-                ("kernel", "vmlinuz"),
-                ("driver_module", "modules/amdgpu.ko"),
-                ("driver_source", "amdgpu-source.tar.gz"),
+                ("qemu", base / "qemu/bin/qemu-system-x86_64"),
+                ("kernel", base / "vmlinuz"),
+                ("driver_module", module),
+                ("driver_source", source),
             )
         }
+        inputs["driver_profile"] = args.driver_profile
         copy_dependencies(copy_probe, root, libraries, sdk)
         shutil.copy2(copy_probe, root / "opt/rocjitsu/bin" / copy_probe.name)
         for case, binary, init in (
@@ -175,4 +183,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("base", "rocm", "rank", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument(
+        "--driver-profile",
+        choices=("stock", "qualified"),
+        default="stock",
+        help="select the stock driver or the driver with two source corrections for teardown",
+    )
     build(parser.parse_args())

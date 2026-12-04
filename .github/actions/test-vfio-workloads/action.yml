@@ -17,7 +17,7 @@ runs:
         QEMU_PATCH_SCRIPT: ${{ inputs.qemu-patch-script }}
       run: |
         guest="$GITHUB_ACTION_PATH/../../../corpus/system-cts/guest"
-        key=$(cat "$guest"/{build_base.sh,stage_modules.py,export_dkms.py,ubuntu-kernel.sha256} \
+        key=$(cat "$guest"/{build_base.sh,stage_modules.py,export_dkms.py,ubuntu-kernel.sha256} "$guest"/patches/*.patch \
               "$QEMU_PATCH_SCRIPT" "$(dirname "$QEMU_PATCH_SCRIPT")"/../patches/qemu/10.1/*.patch | sha256sum)
         echo "digest=${key%% *}" >> "$GITHUB_OUTPUT"
 
@@ -65,10 +65,14 @@ runs:
         ROCM_PATH=$("$guest_cli" path --root)
         # Keep setup-python loadable while resolving ROCm libraries from the guest SDK.
         export LD_LIBRARY_PATH="$ROCM_PATH/lib${pythonLocation:+:$pythonLocation/lib}"
-        "$guest_python" "$guest/build_images.py" \
-          --base "$RUNNER_TEMP/vfio-cts/base" --rocm "$ROCM_PATH" \
-          --rank "$BUILD_DIR/rccl/hip_rccl_gfx1250_test" \
-          --output "$RUNNER_TEMP/vfio-cts/images"
+        for profile in stock qualified; do
+          image_dir=images
+          if [[ "$profile" == qualified ]]; then image_dir=rebind; fi
+          "$guest_python" "$guest/build_images.py" --driver-profile "$profile" \
+            --base "$RUNNER_TEMP/vfio-cts/base" --rocm "$ROCM_PATH" \
+            --rank "$BUILD_DIR/rccl/hip_rccl_gfx1250_test" \
+            --output "$RUNNER_TEMP/vfio-cts/$image_dir"
+        done
 
     - name: Run the four-node topology, RCCL and QEMU workloads
       id: workloads
@@ -87,7 +91,7 @@ runs:
           ctest --test-dir "$BUILD_DIR/rccl" --output-on-failure --no-tests=error \
             -R "^SystemCTS\.RcclDaemon\.Gfx950\.${case}$"
         done
-        cases=(FourNodeMI455X.node{0..3} Network EmulatedPod GuestPeer GuestRecovery GuestLimitedVram GuestNetwork GuestPod)
+        cases=(FourNodeMI455X.node{0..3} Network EmulatedPod GuestPeer GuestRecovery GuestLimitedVram GuestNetwork GuestPod GuestRebindQualified)
         tests=()
         for case in "${cases[@]}"; do
           tests+=("tests/test_corpus.py::test_corpus_case[system-cts.gfx1250.SystemCTS.$case]")

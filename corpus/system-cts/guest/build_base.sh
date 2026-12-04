@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright (c) 2026 Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: MIT
-# Build portable QEMU, the guest kernel, and its stock AMDGPU module closure.
+# Build portable QEMU, the guest kernel, and the pinned AMDGPU module closure.
 set -euo pipefail
 if [[ $# != 2 ]]; then
   echo "usage: $0 QEMU_PATCH_SCRIPT OUTPUT_DIRECTORY" >&2
@@ -58,7 +58,16 @@ python3 "$guest/export_dkms.py" "$AMDGPU_SOURCE_DIR" "$driver_commit" "$work/dkm
 (cd dkms/amd/dkms && bash autogen.sh)
 make -C dkms KERNELVER="$release" num_cpu_cores="$jobs"
 python3 "$guest/stage_modules.py" "$work/kernel" "$release" "$work/dkms" "$base/modules"
-rm -rf -- "$work/dkms" "$work/kernel" "$work/packages"
+# Preserve an unmodified module for comparisons with the same machine and userspace.
+mkdir "$base/qualified"
+python3 "$guest/export_dkms.py" "$AMDGPU_SOURCE_DIR" "$driver_commit" "$work/dkms-qualified" \
+  --archive "$base/qualified/amdgpu-source.tar.gz" \
+  --patch "$guest/patches/amdgpu-31.50-sdma-firmware-release.patch" \
+  --patch "$guest/patches/amdgpu-31.50-kfd-doorbell-stats.patch"
+(cd dkms-qualified/amd/dkms && bash autogen.sh)
+make -C dkms-qualified KERNELVER="$release" num_cpu_cores="$jobs"
+objcopy --strip-debug dkms-qualified/amd/amdgpu/amdgpu.ko "$base/qualified/amdgpu.ko"
+rm -rf -- "$work/dkms" "$work/dkms-qualified" "$work/kernel" "$work/packages"
 
 git clone --quiet --depth 1 --branch v10.1.0 https://gitlab.com/qemu-project/qemu.git qemu
 bash "$qemu_patch_script" "$work/qemu"

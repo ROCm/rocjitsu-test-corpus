@@ -62,6 +62,8 @@ add_test(
 set_tests_properties(SystemCTS.VfioSocketAliases PROPERTIES LABELS "system-cts;vfio" TIMEOUT 15)
 
 set(ROCJITSU_CTS_GUEST_INPUTS "" CACHE FILEPATH "JSON manifest for guest system CTS artifacts")
+set(ROCJITSU_CTS_REBIND_INPUTS "" CACHE FILEPATH
+    "Guest manifest with the pinned AMDGPU teardown fixes for strict reprobe qualification")
 foreach(node RANGE 0 3)
     add_test(NAME SystemCTS.FourNodeMI455X.node${node}
              COMMAND "${ROCJITSU_EXECUTABLE}"
@@ -91,3 +93,11 @@ foreach(workload IN ITEMS Network EmulatedPod GuestPeer GuestRecovery GuestLimit
         set_property(TEST SystemCTS.${workload} APPEND PROPERTY LABELS four-node)
     endif()
 endforeach()
+
+add_test(NAME SystemCTS.GuestRebindQualified
+         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run_workload.py" GuestRebindQualified
+                 --config-dir "${ROCJITSU_CONFIG_DIR}" --rocjitsu "${ROCJITSU_EXECUTABLE}"
+                 --guest-launcher "${ROCJITSU_GUEST_LAUNCHER}"
+                 --guest-inputs "${ROCJITSU_CTS_REBIND_INPUTS}")
+set_tests_properties(SystemCTS.GuestRebindQualified PROPERTIES LABELS "system-cts;workload"
+                     RUN_SERIAL TRUE TIMEOUT 360)
