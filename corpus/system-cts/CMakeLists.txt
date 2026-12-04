@@ -16,7 +16,7 @@ rj_add_test_path(vfio_system_cts RJ_VFU_TEST_CONFIG_PATH "${CMAKE_SOURCE_DIR}/co
 add_test(NAME SystemCTS.VfioTransport COMMAND vfio_system_cts)
 set_tests_properties(SystemCTS.VfioTransport PROPERTIES LABELS "system-cts;vfio" TIMEOUT 180)
 
-foreach(check IN ITEMS run_vfio_guest run_rccl_scaleout run_rccl_pod_emulated_node rccl_pod_evidence)
+foreach(check IN ITEMS run_vfio_guest run_rccl_scaleout run_rccl_pod_emulated_node rccl_pod_evidence run_workload)
     add_test(
         NAME SystemCTS.Launcher.${check}
         COMMAND "${CMAKE_COMMAND}" -E env "ROCJITSU_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
