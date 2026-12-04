@@ -44,7 +44,7 @@ def check_peer_reads(output, server, runs=1):
             )
 
 
-def check_recovery(output):
+def check_recovery(output, require_pba):
     console = (output / "guest.log").read_text(errors="replace")
     # The real driver names its PCI function in every reset message. Require the
     # user-initiated full reset and success between the two independent HIP runs.
@@ -57,15 +57,19 @@ def check_recovery(output):
         raise RuntimeError(f"Missing recovery target in {output}/guest.log")
     masked = re.search(
         r"\bguest: recovery msix " + re.escape(target[1])
-        + r" wptr=(0x[0-9a-fA-F]+)->(0x[0-9a-fA-F]+) irq=(\d+),(\d+),(\d+) pba=0x[0-9a-fA-F]+$",
+        + r" wptr=(0x[0-9a-fA-F]+)->(0x[0-9a-fA-F]+) irq=(\d+),(\d+),(\d+) pba=(0x[0-9a-fA-F]+)$",
         console,
         re.MULTILINE,
     )
     if not masked:
         raise RuntimeError(f"Missing masked stock-driver interrupt on {target[1]} in {output}")
-    first, last, before, held, after = (int(value, 0) for value in masked.groups())
+    first, last, before, held, after, pba = (int(value, 0) for value in masked.groups())
     if first == last or before != held or after <= held:
         raise RuntimeError(f"Expected IRQ suppression then delivery: {masked[0]} in {output}")
+    if require_pba and pba != 1:
+        raise RuntimeError(
+            f"Expected only MSI-X vector zero pending on {target[1]}, read PBA={pba:#x}"
+        )
     # The IB self-test runs multiple rings. A later IRQ can hide a lost
     # interrupt if the timer completed the first ring's fence.
     begin = console.find(f"guest: recovery ib begin {target[1]}\n", 0, masked.start())
@@ -118,7 +122,14 @@ def main():
     parser.add_argument("--rocjitsu", type=Path, required=True)
     parser.add_argument("--rank", type=Path, required=True)
     parser.add_argument("--guest-inputs", type=Path)
+    parser.add_argument(
+        "--require-msix-pba",
+        action="store_true",
+        help="require the guest-visible pending bit during the GuestRecovery mask check",
+    )
     args = parser.parse_args()
+    if args.require_msix_pba and args.case != "GuestRecovery":
+        parser.error("--require-msix-pba applies to GuestRecovery")
     source = args.source.resolve(strict=True)
     launchers = Path(__file__).resolve().with_name("launchers")
     guest_launcher = source / "scripts" / "run-vfio-guest.py"
@@ -204,6 +215,8 @@ def main():
                     if recovery
                     else "amdgpu.gpu_recovery=0 amdgpu.ip_block_mask=0x3f"
                 )
+                if args.require_msix_pba:
+                    driver_args += " rocjitsu.require_msix_pba=1"
                 vm_mode = 0 if args.case == "GuestPeer" else 3
                 if args.case == "GuestRebind":
                     driver_args += " rocjitsu.rebind=1"
@@ -243,6 +256,8 @@ def main():
                     "--reject-log",
                     "Kernel panic",
                 ]
+                if args.require_msix_pba:
+                    command.extend(["--expect-log", "guest: checked pending bit on masked vector zero"])
                 if args.case == "GuestRebind":
                     command.extend(["--reject-log", "WARNING:", "--reject-log", "Oops:"])
             else:
@@ -286,7 +301,7 @@ def main():
     subprocess.run(invocation, cwd=source, check=True)
     if args.case in ("GuestPeer", "GuestRebind", "GuestRecovery"):
         if args.case == "GuestRecovery":
-            check_recovery(output)
+            check_recovery(output, args.require_msix_pba)
         elif args.case == "GuestPeer":
             guest = (output / "guest.log").read_text(errors="replace")
             copies = re.findall(r"^guest: SDMA page-table copies observed=(\d+)$", guest, re.M)

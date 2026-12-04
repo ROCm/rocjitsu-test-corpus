@@ -77,6 +77,18 @@ check_masked_msix() (
   held=$(irq_count)
   [ "$held" -eq "$before" ]
   pba=$(devmem $((bar4 + 4096)) 32)
+  case " $(cat /proc/cmdline) " in
+    *" rocjitsu.require_msix_pba=1 "*)
+      for i in $(seq 1 10); do
+        [ $((pba & 1)) -eq 0 ] || break
+        sleep 0.05
+        pba=$(devmem $((bar4 + 4096)) 32)
+      done
+      held=$(irq_count)
+      [ "$held" -eq "$before" ]
+      echo "guest: checked pending bit on masked vector zero"
+      ;;
+  esac
   devmem "$control" 32 "$saved"
   wait "$probe"
   cat /tmp/recovery-ib.log

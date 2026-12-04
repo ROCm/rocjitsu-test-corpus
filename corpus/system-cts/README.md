@@ -38,7 +38,16 @@ zero guest-visible pending-bit array (PBA) while the IH write pointer advances
 and vector zero is masked. The vfio-user client's `vfio_user_pba_read()`
 forwards the read to the server while QEMU retains its local pending vector.
 The case asserts IRQ suppression and delivery and records the PBA for diagnosis.
-Reproduce with `--case GuestRecovery` using the pinned guest and q35 TCG.
+To check the pending bit as a strict requirement, run the following diagnostic
+with the pinned q35 TCG guest. The guest gives the bit time to appear while
+masked, then restores the vector and finishes the workload. The runner returns
+failure if bit zero stayed clear.
+
+```sh
+python3 "$CORPUS/corpus/system-cts/run_workload.py" GuestRecovery --require-msix-pba \
+  --source "$ROCJITSU" --rocjitsu "$BUILD/tools/rocjitsu/rocjitsu" \
+  --rank "$BUILD/tests/hip_rccl_gfx1250_test" --guest-inputs "$GUEST_WORK/images/inputs.json"
+```
 
 ## CI
 
