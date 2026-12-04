@@ -26,8 +26,10 @@ v_lshrrev_b32 v13, 2, v11
 v_mad_u32_u24 v13, v11, 3, v13
 .set .Lreg\@, 0
 .rept 8
-gh_rdna3_wmma_factor_pair v[32+.Lreg\@], v12, 2*.Lreg\@, 5, 3, \bf16
-gh_rdna3_wmma_factor_pair v[40+.Lreg\@], v13, 2*.Lreg\@, 7, 4, \bf16
+; Shift the upper eight K elements so each half has a distinct pattern.
+.set .Lslot\@, 2*.Lreg\@+(.Lreg\@>>2)
+gh_rdna3_wmma_factor_pair v[32+.Lreg\@], v12, .Lslot\@, 5, 3, \bf16
+gh_rdna3_wmma_factor_pair v[40+.Lreg\@], v13, .Lslot\@, 7, 4, \bf16
 .set .Lreg\@, .Lreg\@+1
 .endr
 .endm

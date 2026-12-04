@@ -1936,7 +1936,8 @@ v_or_b32 \dst, v8, v9
 .macro gh_wmma_float_factors salt, step, bias, f16, bf16, fp8, bf8, factor_words
 .set .Lpair\@, 0
 .rept \factor_words
-gh_wmma_float_pair \salt, 2*.Lpair\@, \step, \bias
+; Change phase after eight K elements so the three-bit pattern does not repeat.
+gh_wmma_float_pair \salt, 2*.Lpair\@+(.Lpair\@>>2), \step, \bias
 .if \f16 >= 0
 v_cvt_pkrtz_f16_f32 v[\f16+.Lpair\@], v8, v9
 .endif

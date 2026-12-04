@@ -1604,6 +1604,8 @@ global_store_b128 v62, v[16:19], s[6:7] offset:0
 global_store_b128 v62, v[20:23], s[6:7] offset:16
 global_store_b128 v62, v[24:27], s[6:7] offset:32
 global_store_b128 v62, v[28:31], s[6:7] offset:48
+; Keep the trace address live until replay is clear, then reuse v62.
+s_wait_xcnt 0
 .Lno_trace\@:
 ; Observe every result lane at the checkpoint boundary.
 fold_results
