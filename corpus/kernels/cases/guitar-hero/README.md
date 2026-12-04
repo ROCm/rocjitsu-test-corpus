@@ -16,18 +16,22 @@ completed. Identical incorrect results across all groups are not detected.
 
 | Case / executable | Target | Wave size | Checkpoints |
 | --- | --- | ---: | ---: |
-| [guitar_hero](guitar_hero_rdna4/guitar_hero_wave32/) | gfx1201 | 32 | 650 |
-| [guitar_hero_wave64](guitar_hero_rdna4/guitar_hero_wave64/) | gfx1201 | 64 | 650 |
-| [guitar_hero_rdna3](guitar_hero_rdna3/) | gfx1100 | 32 | 642 |
-| [guitar_hero_cdna4](guitar_hero_cdna4/) | gfx950 | 64 | 1209 |
-| [guitar_hero_cdna5](guitar_hero_cdna5/) | gfx1250 | 32 | 766 |
+| [guitar_hero](guitar_hero_rdna4/guitar_hero_wave32/) | gfx1201 | 32 | 684 |
+| [guitar_hero_wave64](guitar_hero_rdna4/guitar_hero_wave64/) | gfx1201 | 64 | 684 |
+| [guitar_hero_rdna3](guitar_hero_rdna3/) | gfx1100 | 32 | 666 |
+| [guitar_hero_rdna3_wave64](guitar_hero_rdna3_wave64/) | gfx1100 | 64 | 16 |
+| [guitar_hero_cdna3](guitar_hero_cdna3/) | gfx942 | 64 | 61 |
+| [guitar_hero_cdna4](guitar_hero_cdna4/) | gfx950 | 64 | 1270 |
+| [guitar_hero_cdna5](guitar_hero_cdna5/) | gfx1250 | 32 | 888 |
 
 Each case contains a manifest, checkpoint names and a small runner configuration.
 All runners use [runner.hpp](runner.hpp). The RDNA4 entries share
 [guitar_hero_rdna4.s](guitar_hero_rdna4/guitar_hero_rdna4.s) and one code object,
 assembled separately in each strict wave mode to retain operand validation.
-Other targets maintain independent assembly. Building requires no source
-generator. [ISA-NOTES.md](ISA-NOTES.md) describes target differences and limits.
+The gfx1100 wave64 entry shares the RDNA3 checkpoint code and exercises
+classification, ordered equality, and floating-point WMMA. The gfx942 variant covers
+FP16, FP32, and FP64 math, FP16 dot, and dense and sparse MFMA. Building requires
+no source generator. [ISA-NOTES.md](ISA-NOTES.md) describes target differences and limits.
 
 ## Build and run
 
@@ -122,8 +126,10 @@ counters advance with empty EXEC; collective and memory boundaries reconverge.
 Active results fold before reconvergence. Ordinary ALU inputs repeat, so an
 incorrect inactive write repeating an earlier result can remain invisible.
 Sentinel, half-register, DPP, control and memory probes feed checkpoints, but
-measured EXEC exposure is not exhaustive correctness checking. Every group owns
-4 KiB of workspace and LDS; scratch requirements are in the ISA notes.
+measured EXEC exposure is not exhaustive correctness checking. Each group owns
+4 KiB of global workspace. The gfx1250 kernel allocates 8 KiB of LDS, the
+gfx942 and gfx1100 wave64 kernels use none, and the other kernels allocate
+4 KiB. Scratch requirements are in the ISA notes.
 
 Graphics/image paths, cross-workgroup protocols, traps, timing-dependent results,
 and every operand combination are outside this compute smoke. Assembler

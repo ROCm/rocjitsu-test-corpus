@@ -31,7 +31,7 @@ def test_checkpoint_layout(manifest):
 
     # Group zero cannot expose a wrong stride; check it even on hosts without HIP.
     strides = re.findall(
-        r"^s_mul_i32 s12, (?:ttmp9|s48|s68), (\d+)$", assembly, re.MULTILINE
+        r"^s_mul_i32 s12, (?:ttmp9|s48|s68|s2), (\d+)$", assembly, re.MULTILINE
     )
     assert len(strides) == 1
     assert int(strides[0]) == len(checkpoints) * 64 * 2 * 4
@@ -41,7 +41,8 @@ def test_checkpoint_layout(manifest):
         assert ".private_segment_fixed_size: 0" in assembly
     elif name == "guitar_hero_cdna5":
         assert ".wavefront_size: 32" in assembly
-        assert ".private_segment_fixed_size: 64" in assembly
+        assert ".private_segment_fixed_size: 192" in assembly
+        assert ".group_segment_fixed_size: 8192" in assembly
 
 
 def test_cdna5_scheduling_contract():
@@ -56,7 +57,8 @@ def test_cdna5_scheduling_contract():
         "s_setreg_imm32_b32 hwreg(HW_REG_WAVE_MODE, 25, 1), 1",
     ]
     # ISA 5.7.2 requires a VALU gap before TRANS source reuse/result use.
-    # Explicit nops also protect macro-expanded source reloads and branch paths.
+    # Check the instructions written directly in this file. Shared include
+    # expansions have their own instruction sequences.
     trans = re.compile(
         r"v_(?:s_)?(?:rcp(?:_iflag)?|rsq|sqrt|exp|log|sin|cos|tanh)_"
         r"(?:f16|bf16|f32|f64)(?:_e32|_e64|_dpp)*\b"
@@ -68,7 +70,7 @@ def test_cdna5_scheduling_contract():
         if line.startswith(("v_wmma_", "v_swmmac_")):
             matrices += 1
             assert lines[index + 1:index + 4] == [".rept 8", "v_nop", ".endr"], line
-    assert matrices == 124
+    assert matrices == 131
     assert ".p2alignl 7, 0xbf9f0000\n.rept 96\ns_code_end\n.endr" in assembly
 
 
@@ -84,9 +86,12 @@ def test_cdna5_scalar_vector_memory_coherence():
     assert setup.index("s_wait_kmcnt 0") < setup.index("; Checkpoint 550:")
 
 
-def test_cdna5_direct_vgpr_operands_are_allocated():
-    assembly = (CASES / "guitar_hero_cdna5/guitar_hero_cdna5.s").read_text()
+@pytest.mark.parametrize("arch", ["cdna5", "rdna4"])
+def test_direct_vgpr_operands_are_allocated(arch):
+    kernel = f"guitar_hero_{arch}"
+    assembly = (CASES / kernel / f"{kernel}.s").read_text()
     allocated = int(re.search(r"\.amdhsa_next_free_vgpr (\d+)", assembly)[1])
+    assert int(re.search(r"\.vgpr_count: (\d+)", assembly)[1]) == allocated
     for line in assembly.splitlines():
         instruction = line.split(";", 1)[0].strip()
         if not instruction.startswith(("v_", "s_", "ds_", "global_", "buffer_", "flat_", "scratch_")):

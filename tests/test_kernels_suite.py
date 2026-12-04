@@ -50,7 +50,7 @@ def test_cached_build_preserves_runtime_arguments_and_logs(
 ):
     context, manager, commands = kernel_session
     cases = guitar_hero_cases(target)
-    assert len(cases) == (4 if target == "gfx1201" else 2)
+    assert len(cases) == (4 if target in ("gfx1100", "gfx1201") else 2)
     if reverse:
         cases.reverse()
     builds = defaultdict(list)

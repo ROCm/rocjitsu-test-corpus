@@ -8,6 +8,7 @@
 .endif
 .amdgcn_target "amdgcn-amd-amdhsa--gfx1201"
 .amdhsa_code_object_version 6
+.set GH_GFX1201_ALU_HAZARDS, 1
 
 ; Boundary-probe helpers for the existing checkpoints.
 
@@ -1636,6 +1637,257 @@ s_endpgm
 .Lcontinue\@:
 .endm
 
+; Fixed operand cases from the integer CTS.
+.include "integer_reduction.inc"
+.include "scalar_math.inc"
+.include "shared_fp8.inc"
+.include "cross_lane.inc"
+
+; The two packed inputs use the same RNG seed in the CTS.
+.macro gh_cts_fp8_dot_input lane, packed, accum, cc
+v_cmp_eq_u32 \cc, \lane, v12
+s_wait_alu 0xfffd
+v_cndmask_b32_e64 v8, v8, \packed, \cc
+v_cndmask_b32_e64 v10, v10, \accum, \cc
+.endm
+
+.macro gh_cts_fp8_dot cc
+clear_results
+v_and_b32 v12, 31, v3
+v_mov_b32 v8, 0
+v_mov_b32 v10, 0
+gh_cts_fp8_dot_input 0, 0xd091bb5c, 0xbf000000, \cc
+gh_cts_fp8_dot_input 1, 0x22ae9ef6, 0x3f000000, \cc
+gh_cts_fp8_dot_input 2, 0xe7e1faee, 0xbf000000, \cc
+gh_cts_fp8_dot_input 3, 0xd5c31f79, 0x3e800000, \cc
+gh_cts_fp8_dot_input 4, 0x2082352c, 0xbf400000, \cc
+gh_cts_fp8_dot_input 5, 0xf807b7df, 0xbf400000, \cc
+gh_cts_fp8_dot_input 6, 0xe9d30005, 0x3e800000, \cc
+gh_cts_fp8_dot_input 7, 0x3895afe1, 0x3f800000, \cc
+gh_cts_fp8_dot_input 8, 0xa1e24bba, 0x3f000000, \cc
+gh_cts_fp8_dot_input 9, 0x4ee4092b, 0x3f400000, \cc
+gh_cts_fp8_dot_input 10, 0x18f86863, 0x3f400000, \cc
+gh_cts_fp8_dot_input 11, 0x8c16a625, 0x3e800000, \cc
+gh_cts_fp8_dot_input 12, 0x474ba8c4, 0x3f000000, \cc
+gh_cts_fp8_dot_input 13, 0x3039cd1a, 0x3f000000, \cc
+gh_cts_fp8_dot_input 14, 0x8c006d5f, 0x3e800000, \cc
+gh_cts_fp8_dot_input 15, 0xfe2d7810, 0xbe800000, \cc
+gh_cts_fp8_dot_input 16, 0xf51f2ae7, 0x3f000000, \cc
+gh_cts_fp8_dot_input 17, 0xff1816e4, 0xbf400000, \cc
+gh_cts_fp8_dot_input 18, 0xf702ef59, 0xbf400000, \cc
+gh_cts_fp8_dot_input 19, 0xf7badafa, 0x3f400000, \cc
+gh_cts_fp8_dot_input 20, 0x285954a1, 0x3f800000, \cc
+gh_cts_fp8_dot_input 21, 0xb9d09511, 0x00000000, \cc
+gh_cts_fp8_dot_input 22, 0xf878c4b3, 0x3f800000, \cc
+gh_cts_fp8_dot_input 23, 0xfb2a0137, 0xbf400000, \cc
+gh_cts_fp8_dot_input 24, 0xf508e4aa, 0x3f000000, \cc
+gh_cts_fp8_dot_input 25, 0x1c1fe652, 0x3e800000, \cc
+gh_cts_fp8_dot_input 26, 0x7c419418, 0x3f400000, \cc
+gh_cts_fp8_dot_input 27, 0xcc50aa59, 0xbe800000, \cc
+gh_cts_fp8_dot_input 28, 0xccdf2e5c, 0x3f400000, \cc
+gh_cts_fp8_dot_input 29, 0x4c0a1f3b, 0x3e800000, \cc
+gh_cts_fp8_dot_input 30, 0x2452a9dc, 0xbe800000, \cc
+gh_cts_fp8_dot_input 31, 0x01397d8d, 0x3f000000, \cc
+v_dot4_f32_fp8_fp8 v16, v8, v8, v10
+v_dot4_f32_fp8_bf8 v17, v8, v8, v10
+v_dot4_f32_bf8_fp8 v18, v8, v8, v10
+v_dot4_f32_bf8_bf8 v19, v8, v8, v10
+fold_results
+.endm
+
+.macro gh_cts_udot op, a, b, acc
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \acc
+\op v16, v8, v9, v10
+\op v17, v8, v9, v10 clamp
+fold_results
+.endm
+
+.macro gh_cts_sudot op, a, b, acc
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \acc
+\op v16, v8, v9, v10 neg_lo:[0,0,0]
+\op v17, v8, v9, v10 neg_lo:[1,0,0]
+\op v18, v8, v9, v10 neg_lo:[0,1,0]
+\op v19, v8, v9, v10 neg_lo:[1,1,0]
+\op v20, v8, v9, v10 neg_lo:[0,0,0] clamp
+\op v21, v8, v9, v10 neg_lo:[1,0,0] clamp
+\op v22, v8, v9, v10 neg_lo:[0,1,0] clamp
+\op v23, v8, v9, v10 neg_lo:[1,1,0] clamp
+fold_results
+.endm
+
+.macro gh_cts_pack_i16 op, lo, hi
+clear_results
+v_mov_b32 v8, \lo
+v_mov_b32 v9, \hi
+\op v16, v8, v9
+fold_results
+.endm
+
+.macro gh_cts_pack_f32 lo, hi, byte, selector, src
+clear_results
+v_mov_b32 v8, \lo
+v_mov_b32 v9, \hi
+v_mov_b32 v10, \byte
+v_mov_b32 v11, \selector
+v_mov_b32 v12, \src
+v_cvt_pk_norm_i16_f32 v16, v8, v9
+v_cvt_pk_norm_u16_f32 v17, v8, v9
+v_cvt_pk_u8_f32 v18, v10, v11, v12
+fold_results
+.endm
+
+.macro gh_cts_bfe a, b, c
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_bfe_u32 v16, v8, v9, v10
+v_bfe_i32 v17, v8, v9, v10
+fold_results
+.endm
+
+.macro gh_cts_lerp a, b, c
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_lerp_u8 v16, v8, v9, v10
+v_xor_b32 v17, v16, v1
+fold_results
+.endm
+
+; Fold both words of each packed result and all four MQSAD accumulators.
+.macro gh_cts_packed_sad a,b,acc,qalo,qahi,qb,qclo,qchi,mc0,mc1,mc2,mc3
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \acc
+v_sad_u8 v16, v8, v9, v10
+v_sad_hi_u8 v17, v8, v9, v10
+v_sad_u16 v18, v8, v9, v10
+v_msad_u8 v19, v8, v9, v10
+v_mov_b32 v8, \qalo
+v_mov_b32 v9, \qahi
+v_mov_b32 v10, \qb
+v_mov_b32 v12, \qclo
+v_mov_b32 v13, \qchi
+v_qsad_pk_u16_u8 v[20:21], v[8:9], v10, v[12:13]
+v_mqsad_pk_u16_u8 v[22:23], v[8:9], v10, v[12:13]
+v_mov_b32 v12, \mc0
+v_mov_b32 v13, \mc1
+v_mov_b32 v14, \mc2
+v_mov_b32 v15, \mc3
+v_mqsad_u32_u8 v[24:27], v[8:9], v10, v[12:15]
+fold_results
+.endm
+
+.macro gh_cts_copy_mask lo, hi
+s_wait_alu 0xf1fd
+v_mov_b32 \lo, vcc_lo
+.if GUITAR_HERO_WAVE_SIZE == 64
+v_mov_b32 \hi, vcc_hi
+.endif
+.endm
+
+.macro gh_cts_ballot mask
+; Ballot lanes with (lane % 5 == 2) or the last lane, then test each mask bit.
+; For these wave sizes, (lane * 205) >> 10 gives lane / 5.
+clear_results
+v_mul_lo_u32 v8, 205, v3
+v_lshrrev_b32 v8, 10, v8
+v_mul_lo_u32 v8, 5, v8
+v_sub_nc_u32 v8, v3, v8
+v_cmp_eq_u32 \mask, 2, v8
+s_wait_alu 0xf1fd
+v_cndmask_b32_e64 v8, 0, 1, \mask
+v_cmp_eq_u32 \mask, (GUITAR_HERO_WAVE_SIZE-1), v3
+s_wait_alu 0xf1fd
+v_cndmask_b32_e64 v8, v8, 1, \mask
+v_cmp_ne_u32 \mask, 0, v8
+gh_cts_copy_mask v16, v17
+.if GUITAR_HERO_WAVE_SIZE == 64
+v_lshrrev_b64 v[18:19], v3, v[16:17]
+v_mov_b32 v19, 0
+.else
+v_lshrrev_b32 v18, v3, v16
+.endif
+v_and_b32 v18, 1, v18
+fold_results
+.endm
+
+.macro gh_cts_lane_cases cts_mask
+; Read the first active lane and lane seven from a per-lane sequence.
+clear_results
+v_mul_lo_u32 v8, 17, v3
+v_add_nc_u32 v8, 1000, v8
+v_readfirstlane_b32 s74, v8
+v_readlane_b32 s75, v8, 7
+s_wait_alu 0xf1ff
+v_mov_b32 v16, GUITAR_HERO_WAVE_SIZE
+v_mov_b32 v17, s74
+v_mov_b32 v18, s75
+fold_results
+
+; Feed the low mask count into the high count, even in wave32.
+clear_results
+v_and_b32 v8, 3, v3
+v_add_nc_u32 v8, 5, v8
+v_mbcnt_lo_u32_b32 v16, 0xb6db6db6, v8
+v_mbcnt_hi_u32_b32 v17, 0x6db6db6d, v16
+fold_results
+
+; For lanes 0..63, (lane * 37) >> 8 equals lane / 7.
+clear_results
+v_mul_lo_u32 v8, 37, v3
+v_lshrrev_b32 v8, 8, v8
+v_mul_lo_u32 v8, 7, v8
+v_sub_nc_u32 v8, v3, v8
+v_cmp_eq_u32 \cts_mask, v8, 3
+gh_cts_copy_mask v16, v17
+
+v_add_nc_u32 v8, 1, v3
+v_mul_lo_u32 v9, 3, v8
+v_cmp_lt_u32 \cts_mask, v9, 50
+gh_cts_copy_mask v18, v19
+
+v_sub_nc_u32 v9, v3, 16
+v_cmp_lt_i32 \cts_mask, v9, -3
+gh_cts_copy_mask v20, v21
+
+; The largest lane product fits in a DWORD, but the compare reads both words.
+v_mul_lo_u32 v8, 1000003, v8
+v_mov_b32 v9, 0
+v_mov_b32 v10, 20000060
+v_mov_b32 v11, 0
+v_cmp_ge_u64 \cts_mask, v[8:9], v[10:11]
+gh_cts_copy_mask v22, v23
+
+v_sub_nc_u32 v8, v3, 12
+v_ashrrev_i32 v9, 31, v8
+v_mov_b32 v10, 0
+v_cmp_ge_i64 \cts_mask, v[8:9], v[10:11]
+gh_cts_copy_mask v24, v25
+fold_results
+
+.endm
+
+.macro gh_cts_bit_permute a, b, c
+clear_results
+v_mov_b32 v8, \a
+v_mov_b32 v9, \b
+v_mov_b32 v10, \c
+v_alignbit_b32 v16, v8, v9, v10
+v_alignbyte_b32 v17, v8, v9, v10
+v_perm_b32 v18, v8, v9, v10
+fold_results
+.endm
+
 .macro sweep_inputs kind
 .ifc \kind,half
 v_cvt_f16_f32 v8, v4
@@ -1664,6 +1916,74 @@ s_not_b32 vcc_hi, s23
 s_mov_b32 s20, 0
 .endm
 
+.macro gh_wmma_float_pair lane_salt, slot, step, bias
+v_add_nc_u32 v8, \step*(\slot), \lane_salt
+v_add_nc_u32 v9, \step*(\slot+1), \lane_salt
+v_and_b32 v8, 7, v8
+v_and_b32 v9, 7, v9
+v_sub_nc_u32 v8, v8, \bias
+v_sub_nc_u32 v9, v9, \bias
+v_cvt_f32_i32 v8, v8
+v_cvt_f32_i32 v9, v9
+.endm
+
+.macro gh_wmma_pack_bf16 dst
+v_lshrrev_b32 v8, 16, v8
+v_and_b32 v9, 0xffff0000, v9
+v_or_b32 \dst, v8, v9
+.endm
+
+.macro gh_wmma_float_factors salt, step, bias, f16, bf16, fp8, bf8, factor_words
+.set .Lpair\@, 0
+.rept \factor_words
+; Change phase after eight K elements so the three-bit pattern does not repeat.
+gh_wmma_float_pair \salt, 2*.Lpair\@+(.Lpair\@>>2), \step, \bias
+.if \f16 >= 0
+v_cvt_pkrtz_f16_f32 v[\f16+.Lpair\@], v8, v9
+.endif
+.if \fp8 >= 0
+.if .Lpair\@ % 2 == 0
+v_cvt_pk_fp8_f32 v[\fp8+.Lpair\@/2].l, v8, v9
+v_cvt_pk_bf8_f32 v[\bf8+.Lpair\@/2].l, v8, v9
+.else
+v_cvt_pk_fp8_f32 v[\fp8+.Lpair\@/2].h, v8, v9 op_sel:[0,0,1]
+v_cvt_pk_bf8_f32 v[\bf8+.Lpair\@/2].h, v8, v9 op_sel:[0,0,1]
+.endif
+.endif
+.if \bf16 >= 0
+gh_wmma_pack_bf16 v[\bf16+.Lpair\@]
+.endif
+.set .Lpair\@, .Lpair\@+1
+.endr
+.endm
+
+.macro gh_wmma_float_accumulators count, bits, bf16=0
+clear_results
+.set .Lslot\@, 0
+.rept \count
+gh_wmma_float_pair v12, .Lslot\@, 3, 5
+.if \bits == 32
+v_mov_b32 v[16+.Lslot\@], v8
+v_mov_b32 v[17+.Lslot\@], v9
+.elseif \bf16
+gh_wmma_pack_bf16 v[16+.Lslot\@/2]
+.else
+v_cvt_pkrtz_f16_f32 v[16+.Lslot\@/2], v8, v9
+.endif
+.set .Lslot\@, .Lslot\@+2
+.endr
+.endm
+
+.macro gh_wmma_float op, a, b, input_words, acc_bits, acc_bf16=0
+gh_wmma_float_accumulators 128/GUITAR_HERO_WAVE_SIZE, \acc_bits, \acc_bf16
+\op v[16:15+(256/GUITAR_HERO_WAVE_SIZE)*\acc_bits/32], v[\a:\a+\input_words-1], v[\b:\b+\input_words-1], v[16:15+(256/GUITAR_HERO_WAVE_SIZE)*\acc_bits/32]
+.endm
+
+.macro gh_swmmac_float op, a, b, input_words, acc_bits, acc_bf16=0
+gh_wmma_float_accumulators 128/GUITAR_HERO_WAVE_SIZE, \acc_bits, \acc_bf16
+\op v[16:15+(256/GUITAR_HERO_WAVE_SIZE)*\acc_bits/32], v[\a:\a+\input_words-1], v[\b:\b+2*\input_words-1], v56 index_key:0
+.endm
+
 .macro guitar_hero_kernel name, cc, wave_size, sgpr_count
 ; gfx1201, both wave sizes, exactly 64 work-items per independent workgroup.
 ; v0=local id, v1:2=integer inputs, v3=lane, v4:6=finite FP inputs.
@@ -1687,7 +2007,7 @@ s_load_b64 s[8:9], s[0:1], 16
 s_load_b32 s11, s[0:1], 24
 s_wait_kmcnt 0
 ; gfx12 delivers workgroup id X in ttmp9.
-s_mul_i32 s12, ttmp9, 332800
+s_mul_i32 s12, ttmp9, 350208
 s_wait_alu 0xfffe
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
@@ -1723,6 +2043,47 @@ v_max3_u32 v29, v1, v2, v0
 v_med3_i32 v30, v1, v2, v0
 v_add3_u32 v31, v1, v2, v0
 masked_end 0
+gh_cts_bfe 0xf0e1d2c3, 0, 8
+gh_cts_bfe 0x8abc0ff0, 4, 12
+gh_cts_bfe 0x80010000, 16, 16
+gh_cts_bfe 0x87654321, 0, 31
+gh_cts_bfe 0x12345678, 8, 0
+gh_cts_bfe 0x80000000, 31, 1
+gh_cts_bfe 0x7fffffff, 27, 5
+gh_cts_bfe 0x0000f000, 12, 4
+gh_cts_bfe 0xf0e1d2c3, 32, 8
+gh_cts_bfe 0xf0e1d2c3, 33, 8
+gh_cts_bfe 0x80000001, 0, 32
+gh_cts_bfe 0x80000001, 0, 33
+gh_cts_bfe 0x80000002, 32, 33
+
+gh_cts_lerp 0x00112233, 0xffeeddcc, 0x01000100
+gh_cts_lerp 0x7f80fe01, 0x801001ff, 0x00010100
+gh_cts_lerp 0x10203040, 0x11213141, 0xffffffff
+gh_cts_lerp 0xffffffff, 0x00000000, 0x01010101
+gh_cts_lerp 0x01030507, 0x02040608, 0x00000000
+gh_cts_lerp 0x000102fe, 0xfffefd01, 0x01000001
+gh_cts_lerp 0x89abcdef, 0x76543210, 0x10101010
+gh_cts_lerp 0x80808080, 0x7f7f7f7f, 0x01000100
+
+gh_cts_bit_permute 0x01234567, 0x89abcdef, 0x00010203
+gh_cts_bit_permute 0x00112233, 0x44556677, 0x07060504
+gh_cts_bit_permute 0xff00aa55, 0x807f0102, 0x08090a0b
+gh_cts_bit_permute 0x10203040, 0x50607080, 0x0d0c0700
+gh_cts_bit_permute 0x7f80aa55, 0x807f0102, 0x0f0e0d0c
+gh_cts_bit_permute 0xdeadbeef, 0x12345678, 5
+gh_cts_bit_permute 0x00000000, 0xffffffff, 31
+gh_cts_bit_permute 0xf0e1d2c3, 0xb4a59687, 7
+gh_cts_bit_permute 0x13579bdf, 0x2468ace0, 0x04050607
+
+gh_cts_packed_sad 0x00010203, 0x03020100, 0x00000007, 0x03020100, 0x07060504, 0x03020100, 0x00020001, 0x00040003, 0x0000000b, 0x0000000d, 0x00000011, 0x00000013
+gh_cts_packed_sad 0xff00aa55, 0x0010aa00, 0xfffffff0, 0x44332211, 0x88776655, 0x00004422, 0xf00f0001, 0xfffefffd, 0xffffff00, 0xffffff10, 0xffffff20, 0xffffff30
+gh_cts_packed_sad 0x12345678, 0x87654321, 0x00001000, 0x01010101, 0x01010101, 0x01000100, 0x30004000, 0x10002000, 0x00000000, 0x00000001, 0x00000002, 0x00000003
+gh_cts_packed_sad 0x7fff8000, 0x80007fff, 0x80000000, 0xdd22cc33, 0xff00ee11, 0x11220033, 0x00020003, 0x00000001, 0x80000000, 0x7fffffff, 0x12345678, 0x9abcdef0
+gh_cts_packed_sad 0x0f0e0d0c, 0x01020304, 0x55aa55aa, 0x40506070, 0x00102030, 0x10203040, 0x0000ffff, 0xaaaa5555, 0x00000005, 0x00000008, 0x0000000d, 0x00000015
+gh_cts_packed_sad 0x0000ffff, 0xffff0000, 0x00000000, 0x76543210, 0xfedcba98, 0x08060402, 0x00020003, 0x7fff8001, 0xffff0001, 0x0000ffff, 0x13579bdf, 0x2468ace0
+gh_cts_packed_sad 0x11223344, 0x00003300, 0x00001234, 0x89abcdef, 0x01234567, 0x00ff0080, 0x00330044, 0x00110022, 0x00000101, 0x00000202, 0x00000303, 0x00000404
+gh_cts_packed_sad 0xffffffff, 0x01010101, 0x00000001, 0x4b5a6978, 0x0f1e2d3c, 0x00000000, 0x11112222, 0xffffeeee, 0x00000000, 0x00010000, 0x00020000, 0x00030000
 checkpoint 0
 
 
@@ -1893,6 +2254,29 @@ v_cvt_pk_bf8_f32 v29, v4, v5
 v_cvt_f32_fp8 v30, v28
 v_cvt_f32_bf8 v31, v29
 masked_end 6
+
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x00000000, 0x00000001
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0xffffffff, 0x00000001
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0xffff8000, 0x00007fff
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0xffffcfc7, 0x00005ba0
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x00001234, 0xffffedcc
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x00010000, 0xffff7fff
+gh_cts_pack_i16 v_cvt_pk_i16_i32, 0x80008000, 0xffffffff
+
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00000000, 0x00000001
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x0000ffff, 0x00000000
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00008000, 0x00007fff
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00001234, 0x0000abcd
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x00010000, 0xffffffff
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0x80008000, 0x00008000
+gh_cts_pack_i16 v_cvt_pk_u16_u32, 0xffff7fff, 0x0000ffff
+
+gh_cts_pack_f32 0x00000000, 0x3f800000, 0x00000000, 0x00000000, 0x11223344
+gh_cts_pack_f32 0x3e800000, 0x3f000000, 0x3f800000, 0x00000001, 0x11223344
+gh_cts_pack_f32 0xbe800000, 0x3e800000, 0x42fe0000, 0x00000002, 0xaabbccdd
+gh_cts_pack_f32 0xbf000000, 0x3f000000, 0x437f0000, 0x00000003, 0x01020304
+gh_cts_pack_f32 0x3f000000, 0x3e800000, 0xbf800000, 0x00000000, 0xffffffff
+gh_cts_pack_f32 0xbe800000, 0xbf000000, 0x43820000, 0x00000003, 0x00000000
 checkpoint 6
 
 
@@ -1949,6 +2333,11 @@ checkpoint 8
 
 
 ; Checkpoint 9: dot
+.if GUITAR_HERO_WAVE_SIZE == 64
+gh_cts_fp8_dot vcc
+.else
+gh_cts_fp8_dot vcc_lo
+.endif
 clear_results
 masked_begin 9
 v_dot2_f32_f16 v16, v8, v9, 0
@@ -1968,6 +2357,30 @@ v_sad_u16 v29, v1, v2, v0
 v_sad_u32 v30, v1, v2, v0
 v_msad_u8 v31, v1, v2, v0
 masked_end 9
+
+gh_cts_udot v_dot4_u32_u8, 0x00010203, 0x04050607, 0x00000000
+gh_cts_udot v_dot4_u32_u8, 0xff00aa55, 0x0010aa00, 0x00000011
+gh_cts_udot v_dot4_u32_u8, 0xffffffff, 0x01010101, 0xffff0000
+gh_cts_udot v_dot4_u32_u8, 0x800000ff, 0x02030405, 0x7ffffff0
+gh_cts_udot v_dot4_u32_u8, 0xffffffff, 0xffffffff, 0xfffffff0
+
+gh_cts_sudot v_dot4_i32_iu8, 0x00010203, 0x04050607, 0x00000000
+gh_cts_sudot v_dot4_i32_iu8, 0xff00aa55, 0x0010aa00, 0xffffffed
+gh_cts_sudot v_dot4_i32_iu8, 0x807f01ff, 0x7f80ff01, 0x00003039
+gh_cts_sudot v_dot4_i32_iu8, 0xffffffff, 0x01010101, 0xfffffff9
+gh_cts_sudot v_dot4_i32_iu8, 0x80808080, 0x80808080, 0x7fffff6c
+gh_cts_sudot v_dot4_i32_iu8, 0x80808080, 0xffffffff, 0x80000094
+
+gh_cts_udot v_dot8_u32_u4, 0x01234567, 0x76543210, 0x00000000
+gh_cts_udot v_dot8_u32_u4, 0xffffffff, 0x11111111, 0x0000007b
+gh_cts_udot v_dot8_u32_u4, 0x89abcdef, 0xfedcba98, 0x7ffffff0
+gh_cts_udot v_dot8_u32_u4, 0xffffffff, 0xffffffff, 0xfffffff0
+
+gh_cts_sudot v_dot8_i32_iu4, 0x01234567, 0x76543210, 0x00000000
+gh_cts_sudot v_dot8_i32_iu4, 0x89abcdef, 0xfedcba98, 0xffffffef
+gh_cts_sudot v_dot8_i32_iu4, 0x88888888, 0x88888888, 0x7fffff6c
+gh_cts_sudot v_dot8_i32_iu4, 0x88888888, 0x77777777, 0x80000094
+gh_cts_sudot v_dot8_i32_iu4, 0xffffffff, 0x11111111, 0x00000141
 checkpoint 9
 
 
@@ -2335,6 +2748,79 @@ checkpoint 16
 
 
 ; Checkpoint 17: cross_lane
+.if GUITAR_HERO_WAVE_SIZE == 64
+gh_cts_lane_cases vcc
+.else
+gh_cts_lane_cases vcc_lo
+.endif
+
+.if GUITAR_HERO_WAVE_SIZE == 64
+gh_cts_ballot vcc
+.else
+gh_cts_ballot vcc_lo
+.endif
+
+; Use distinguishable lane tags for the CTS cross-lane cases.
+v_mul_lo_u32 v8, 0x21, v3
+v_add_nc_u32 v8, 0x13, v8
+v_or_b32 v8, 0x9e370000, v8
+
+; Rotate gather/scatter, exchange wave halves, and fetch inactive lanes.
+clear_results
+v_add_nc_u32 v9, 1, v3
+v_and_b32 v9, (GUITAR_HERO_WAVE_SIZE-1), v9
+v_lshlrev_b32 v9, 2, v9
+v_xor_b32 v10, (GUITAR_HERO_WAVE_SIZE/2), v3
+v_lshlrev_b32 v10, 2, v10
+ds_bpermute_b32 v16, v9, v8
+ds_permute_b32 v17, v9, v8
+ds_bpermute_fi_b32 v19, v9, v8
+ds_bpermute_b32 v20, v10, v8
+ds_permute_b32 v21, v10, v8
+s_wait_dscnt 0
+; The compiler uses the same gather for wave_shuffle.
+v_mov_b32 v18, v16
+v_mov_b32 v22, 0xc001d00d
+v_mov_b32 v23, 0xc001d00d
+set_exec 0x55555555, 0x55555555
+ds_bpermute_b32 v22, v9, v8
+ds_bpermute_fi_b32 v23, v9, v8
+s_wait_dscnt 0
+set_exec -1
+fold_results
+
+clear_results
+ds_swizzle_b32 v16, v8 offset:0x041f
+ds_swizzle_b32 v17, v8 offset:0x80b1
+s_wait_dscnt 0
+fold_results
+
+; UPDATE_DPP writes enabled rows and retains the old value elsewhere.
+clear_results
+v_not_b32 v17, v8
+v_mov_b32 v16, v8 quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf
+v_mov_b32 v17, v8 quad_perm:[1,0,3,2] row_mask:0x5 bank_mask:0xf
+v_mov_b32 v18, v8 dpp8:[1,0,3,2,5,4,7,6]
+fold_results
+
+; Variable selectors exchange rows and fixed selectors exchange adjacent lanes.
+clear_results
+v_and_b32 v9, 15, v3
+v_xor_b32 v9, 3, v9
+v_mov_b32 v16, 0xdeadbeef
+v_mov_b32 v17, 0xfeedface
+v_mov_b32 v18, 0xdeadbeef
+v_mov_b32 v19, 0xfeedface
+v_permlane16_var_b32 v16, v8, v9
+v_permlanex16_var_b32 v17, v8, v9
+s_mov_b32 s74, 0x67452301
+s_mov_b32 s75, 0xefcdab89
+s_wait_alu 0xfffe
+v_permlane16_b32 v18, v8, s74, s75
+v_permlanex16_b32 v19, v8, s74, s75
+v_permlane64_b32 v20, v8
+fold_results
+
 clear_results
 v_mov_b32 v16, v1
 v_mov_b32 v17, v1 quad_perm:[3,2,1,0]
@@ -2369,6 +2855,11 @@ checkpoint 17
 
 
 ; Checkpoint 18: reduction
+.if GUITAR_HERO_WAVE_SIZE == 64
+gh_cts_integer_reductions 64, vcc
+.else
+gh_cts_integer_reductions 32, vcc_lo
+.endif
 clear_results
 v_mov_b32 v16, v0
 ; XOR butterfly: all lanes see the sum of their wave.
@@ -28239,6 +28730,189 @@ s_wait_alu 0xf1fc
 v_mov_b32 v22, s26
 set_exec -1
 checkpoint 649
+
+; Checkpoint 650: cts_math_f32
+clear_results
+gh_math_f32 \cc, 1201
+checkpoint 650
+
+; Checkpoint 651: cts_math_f64
+clear_results
+gh_math_f64 \cc, 1201
+checkpoint 651
+
+; Checkpoint 652: cts_math_f16
+clear_results
+gh_math_f16 \cc, 1201, .l
+checkpoint 652
+
+; Checkpoint 653: cts_dot2
+clear_results
+gh_dot2 \cc, 1201
+checkpoint 653
+
+; Checkpoint 654: cts_ldexp_f32_f16
+clear_results
+gh_ldexp_f32_f16 \cc, .l
+checkpoint 654
+
+; Checkpoint 655: cts_ldexp_f64
+clear_results
+gh_ldexp_f64 \cc
+checkpoint 655
+
+clear_results
+gh_classify \cc, 1201, GUITAR_HERO_WAVE_SIZE, .l
+checkpoint 656
+
+clear_results
+gh_float_reduce \cc, 1201, GUITAR_HERO_WAVE_SIZE
+checkpoint 657
+
+; Match the original linear address stride and payload in each wave mode.
+clear_results
+s_wait_storecnt 0
+s_barrier_signal -1
+s_barrier_wait -1
+s_load_b64 s[14:15], s[0:1], 32
+s_wait_kmcnt 0
+s_lshl_b32 s12, ttmp9, 12
+s_wait_alu 0xfffe
+s_add_u32 s14, s14, s12
+s_addc_u32 s15, s15, 0
+.if GUITAR_HERO_WAVE_SIZE == 32
+v_lshlrev_b32 v52, 4, v0
+v_mul_lo_u32 v8, 0x00080008, v3
+v_add_nc_u32 v8, 0x30013000, v8
+v_add_nc_u32 v9, 0x00020002, v8
+v_add_nc_u32 v10, 0x00040004, v8
+v_add_nc_u32 v11, 0x00060006, v8
+global_store_b128 v52, v[8:11], s[14:15]
+s_wait_storecnt 0
+global_load_tr_b128 v[16:19], v52, s[14:15]
+.else
+v_lshlrev_b32 v52, 3, v0
+v_mul_lo_u32 v8, 0x00040004, v3
+v_add_nc_u32 v8, 0x30013000, v8
+v_add_nc_u32 v9, 0x00020002, v8
+global_store_b64 v52, v[8:9], s[14:15]
+v_lshlrev_b32 v53, 2, v0
+v_add_nc_u32 v53, 1024, v53
+v_mul_lo_u32 v8, 0x04040404, v3
+v_add_nc_u32 v8, 0x03020100, v8
+global_store_b32 v53, v8, s[14:15]
+s_wait_storecnt 0
+global_load_tr_b128 v[16:17], v52, s[14:15]
+global_load_tr_b64 v20, v53, s[14:15]
+.endif
+s_wait_loadcnt 0
+checkpoint 658
+
+.include "packed_fp16.inc"
+.if GUITAR_HERO_WAVE_SIZE == 32
+gh_pkrtz_pair vcc_lo
+.else
+gh_pkrtz_pair vcc
+.endif
+checkpoint 659
+
+.if GUITAR_HERO_WAVE_SIZE == 32
+gh_shared_fp8_inputs vcc_lo
+gh_shared_fp8_unpack vcc_lo, 0
+.else
+gh_shared_fp8_inputs vcc
+gh_shared_fp8_unpack vcc, 0
+.endif
+checkpoint 660
+gh_shared_fp8_pack 0
+checkpoint 661
+gh_shared_fp8_sr 0
+checkpoint 662
+
+; Lane and component dependent inputs make both fragment dimensions observable.
+v_lshrrev_b32 v11, 3, v3
+v_add_nc_u32 v11, v11, v3
+v_lshrrev_b32 v13, 2, v3
+v_mad_u32_u24 v13, v3, 3, v13
+v_lshrrev_b32 v12, 4, v3
+v_add_nc_u32 v12, v12, v3
+gh_wmma_float_factors v11, 5, 3, 32, 40, 48, 52, 128/GUITAR_HERO_WAVE_SIZE
+gh_wmma_float_factors v13, 7, 4, 36, 44, 50, 54, 128/GUITAR_HERO_WAVE_SIZE
+
+gh_wmma_float v_wmma_f32_16x16x16_f16, 32, 36, 128/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 663
+
+gh_wmma_float v_wmma_f32_16x16x16_bf16, 40, 44, 128/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 664
+
+gh_wmma_float v_wmma_f16_16x16x16_f16, 32, 36, 128/GUITAR_HERO_WAVE_SIZE, 16, 0
+checkpoint 665
+
+gh_wmma_float v_wmma_bf16_16x16x16_bf16, 40, 44, 128/GUITAR_HERO_WAVE_SIZE, 16, 1
+checkpoint 666
+
+gh_wmma_float v_wmma_f32_16x16x16_fp8_fp8, 48, 50, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 667
+
+gh_wmma_float v_wmma_f32_16x16x16_fp8_bf8, 48, 54, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 668
+
+gh_wmma_float v_wmma_f32_16x16x16_bf8_fp8, 52, 50, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 669
+
+gh_wmma_float v_wmma_f32_16x16x16_bf8_bf8, 52, 54, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 670
+
+; Expand B to 32 K elements and use all six legal selector pairs.
+; Rotate the pairs across 16-lane K groups as well as within each group.
+v_mov_b32 v56, 0xe4d9c894
+v_and_b32 v57, 7, v3
+v_lshrrev_b32 v58, 4, v3
+v_add_nc_u32 v57, v57, v58
+v_lshlrev_b32 v57, 2, v57
+v_alignbit_b32 v56, v56, v56, v57
+gh_wmma_float_factors v11, 5, 3, 32, 36, -1, -1, 128/GUITAR_HERO_WAVE_SIZE
+gh_wmma_float_factors v13, 7, 4, 40, 48, -1, -1, 256/GUITAR_HERO_WAVE_SIZE
+
+gh_swmmac_float v_swmmac_f32_16x16x32_f16, 32, 40, 128/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 671
+
+gh_swmmac_float v_swmmac_f32_16x16x32_bf16, 36, 48, 128/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 672
+
+gh_swmmac_float v_swmmac_f16_16x16x32_f16, 32, 40, 128/GUITAR_HERO_WAVE_SIZE, 16, 0
+checkpoint 673
+
+gh_swmmac_float v_swmmac_bf16_16x16x32_bf16, 36, 48, 128/GUITAR_HERO_WAVE_SIZE, 16, 1
+checkpoint 674
+
+gh_wmma_float_factors v11, 5, 3, -1, -1, 32, 34, 128/GUITAR_HERO_WAVE_SIZE
+gh_wmma_float_factors v13, 7, 4, -1, -1, 40, 44, 256/GUITAR_HERO_WAVE_SIZE
+
+gh_swmmac_float v_swmmac_f32_16x16x32_fp8_fp8, 32, 40, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 675
+
+gh_swmmac_float v_swmmac_f32_16x16x32_fp8_bf8, 32, 44, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 676
+
+gh_swmmac_float v_swmmac_f32_16x16x32_bf8_fp8, 34, 40, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 677
+
+gh_swmmac_float v_swmmac_f32_16x16x32_bf8_bf8, 34, 44, 64/GUITAR_HERO_WAVE_SIZE, 32, 0
+checkpoint 678
+
+gh_xlane_read_lanes 1201, GUITAR_HERO_WAVE_SIZE, \cc
+checkpoint 679
+gh_xlane_swizzle 1201
+checkpoint 680
+gh_xlane_quarters 1201, GUITAR_HERO_WAVE_SIZE, \cc
+checkpoint 681
+gh_xlane_permlane 1201, GUITAR_HERO_WAVE_SIZE
+checkpoint 682
+
+.include "float_atomics.inc"
+gh_float_atomics 1201, GUITAR_HERO_WAVE_SIZE, ttmp9
+checkpoint 683
 
 .Lfinish:
 s_wait_storecnt 0
