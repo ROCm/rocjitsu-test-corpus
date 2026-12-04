@@ -82,7 +82,7 @@ runs:
         echo "logs=$ROCJITSU_CTS_LOG_DIR" >> "$GITHUB_OUTPUT"
         export XDG_RUNTIME_DIR="$ROCJITSU_CTS_LOG_DIR/runtime"
         install -d -m 700 "$XDG_RUNTIME_DIR"
-        cases=(FourNodeMI455X.node{0..3} Network EmulatedPod GuestPeer GuestRecovery GuestNetwork GuestPod)
+        cases=(FourNodeMI455X.node{0..3} Network EmulatedPod GuestPeer GuestRecovery GuestLimitedVram GuestNetwork GuestPod)
         tests=()
         for case in "${cases[@]}"; do
           tests+=("tests/test_corpus.py::test_corpus_case[system-cts.gfx1250.SystemCTS.$case]")

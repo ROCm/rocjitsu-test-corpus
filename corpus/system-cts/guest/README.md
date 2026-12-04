@@ -177,8 +177,8 @@ dependencies. `docs/qemu-vfio.md` explains the firmware inventory and
 `rj-ip-discovery` output. The pod init reads `/modules/load-order`, expects
 the relocated libraries under `/opt/rocm/lib` or the historical
 `/opt/rocm/core-7.14/lib`, and runs the rank binary at the path below.
-The peer refetch init uses the same module list and an independent probe
-binary. Pack separate images for the two workloads. Include a static BusyBox,
+Pack the peer image separately with the same module list, the peer refetch
+probe and the copy probe used by `GuestLimitedVram`. Include a static BusyBox,
 the gfx1250 RCCL kpack under the corresponding ROCm prefix's `.kpack/`
 directory when the library uses an external archive, and the modules selected
 by modinfo dependencies in dependency order. The reference Ubuntu kernel
@@ -199,6 +199,8 @@ cp -a /path/to/compatible-base-root/. /path/to/refetch-root/
 install -D -m 0755 "$CORPUS"/corpus/system-cts/guest/hip_owner_peer_refetch_init /path/to/refetch-root/init
 install -D -m 0755 /path/to/hip_owner_peer_refetch \
   /path/to/refetch-root/opt/rocjitsu/bin/hip_owner_peer_refetch
+install -D -m 0755 /path/to/hip_copy_roundtrip \
+  /path/to/refetch-root/opt/rocjitsu/bin/hip_copy_roundtrip
 (cd /path/to/refetch-root && find . -print0 | cpio --null -o -H newc) \
   | gzip -9 > /path/to/refetch-initramfs.gz
 ```

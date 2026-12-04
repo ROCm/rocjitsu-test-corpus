@@ -144,6 +144,8 @@ def build(args):
                 ("driver_source", "amdgpu-source.tar.gz"),
             )
         }
+        copy_dependencies(copy_probe, root, libraries, sdk)
+        shutil.copy2(copy_probe, root / "opt/rocjitsu/bin" / copy_probe.name)
         for case, binary, init in (
             ("peer", probe, "hip_owner_peer_refetch_init"),
             ("pod", rank, "rccl_pod_init"),
@@ -151,8 +153,6 @@ def build(args):
             copy_dependencies(binary, root, libraries, sdk)
             if case == "pod":
                 stage_rccl_code(root, sdk, libraries)
-                copy_dependencies(copy_probe, root, libraries, sdk)
-                shutil.copy2(copy_probe, root / "opt/rocjitsu/bin" / copy_probe.name)
             executable = root / "opt/rocjitsu/bin" / binary.name
             shutil.copy2(binary, executable)
             if case == "pod":
