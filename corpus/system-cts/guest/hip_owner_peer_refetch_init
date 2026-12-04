@@ -37,6 +37,25 @@ fi
 # Execute the gfx1250 probe directly. Older ROCr wheels use the disable switch.
 export HSA_HOTSWAP_DISABLE=1 HSA_HOTSWAP_ENABLE=0
 export LD_LIBRARY_PATH=/opt/rocm/lib:/opt/rocm/core-7.14/lib:/opt/rocm/core-7.14/lib/llvm/lib:/opt/rocm/core-7.14/lib/rocm_sysdeps/lib
+case " $(cat /proc/cmdline) " in
+  *" rocjitsu.recovery=1 "*)
+    trap 'poweroff -f' EXIT
+    mount -t debugfs none /sys/kernel/debug
+    bdf=$(basename "$(readlink -f /sys/class/drm/card0/device)")
+    recover=/sys/kernel/debug/dri/0/amdgpu_gpu_recover
+    grep -Fq "dev=$bdf " /sys/kernel/debug/dri/0/name
+    echo "guest: recovery before"
+    timeout -s TERM -k 10 300 /opt/rocjitsu/bin/hip_owner_peer_refetch
+    echo "guest: recovery request $bdf"
+    status=$(timeout -s TERM -k 10 120 cat "$recover")
+    echo "guest: recovery status $status"
+    [ "$status" = 0 ]
+    echo "guest: recovery after"
+    timeout -s TERM -k 10 300 /opt/rocjitsu/bin/hip_owner_peer_refetch
+    echo "guest: recovery PASS"
+    exit 0
+    ;;
+esac
 if /bin/busybox timeout -s TERM -k 10 300 \
   /opt/rocjitsu/bin/hip_owner_peer_refetch; then
   echo "guest: owner-peer-refetch PASS"
