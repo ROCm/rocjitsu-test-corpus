@@ -5,6 +5,7 @@
 """Run one system workload with a fresh output directory and the selected rocjitsu build."""
 
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -14,34 +15,64 @@ import sys
 import tempfile
 
 
-def check_peer_reads(output, server, runs=1):
-    guest = (output / "guest.log").read_text(errors="replace")
-    for requester, owner in ((0, 1), (1, 0)):
-        addresses = re.findall(
-            rf"peer-read: requester={requester} owner={owner} first=(0x[0-9a-f]+) result=PASS",
-            guest,
+def check_peer_effects(output, server, config, runs):
+    node = next(node for node in json.loads(config.read_text())["system"]["nodes"] if node["id"] == "node0")
+    ids = {}
+    for gpu in node["gpus"]:
+        location = gpu["location_id"]
+        ids[f"0000:{location >> 8:02x}:{(location >> 3) & 31:02x}.{location & 7}"] = gpu["gpu_id"]
+    if len(ids) != 2:
+        raise RuntimeError(f"Expected two distinct PCI functions in {config}")
+
+    guest = (output / "guest.log").read_text(errors="replace").lower()
+    atomic_checks = re.findall(
+        r"^host-atomics: requester=([0-9a-f:.]+) cas32=match,mismatch fetch-add64 result=pass$",
+        guest, re.M,
+    )
+    atomics = Counter(atomic_checks)
+    if atomics != Counter({bdf: runs for bdf in ids}):
+        raise RuntimeError(
+            f"Expected {runs} host-atomics checks for each GPU, got {atomics} in {output}/guest.log. "
+            "Regenerate old guest images to exercise both CAS outcomes."
         )
-        if len(addresses) != runs:
-            raise RuntimeError(f"Expected {runs} passing peer reads {requester}->{owner} in {output}")
-        expected = []
-        for address in addresses:
-            first = int(address, 16)
-            if first % 4096 != 4088:
-                raise RuntimeError(f"First peer read at {first:#x} does not straddle a page boundary")
-            expected.extend(
-                (first + page + offset, 4) for page in (0, 4096) for offset in (0, 4, 8, 12)
-            )
-        traced = re.findall(
-            rf"vfu: committed fabric effect request=\d+ {1250 + requester} -> {1250 + owner}: "
-            r"op=read, backing_id=[1-9]\d*, offset=\d+, bytes=(\d+), "
+    ports = r"requester=([0-9a-f:.]+) owner=([0-9a-f:.]+)"
+    reads = re.findall(r"^peer-read: " + ports + r" first=(0x[0-9a-f]+) result=pass$", guest, re.M)
+    writes = re.findall(r"^peer-write: " + ports + r" address=(0x[0-9a-f]+)$", guest, re.M)
+    directed = Counter((src, dst) for src, dst, _ in reads)
+    if directed != Counter({(src, dst): runs for src in ids for dst in ids if src != dst}):
+        raise RuntimeError(f"Unexpected peer-read functions or run counts {directed} in {output}")
+    if len(writes) != runs or any((src, dst) not in directed for src, dst, _ in writes):
+        raise RuntimeError(f"Unexpected peer-write functions or run counts {writes} in {output}")
+
+    expected = Counter()
+    for src, dst, address in reads:
+        first = int(address, 16)
+        if first % 4096 != 4088:
+            raise RuntimeError(f"First peer read at {first:#x} does not straddle a page boundary")
+        for page in (0, 4096):
+            for offset in (0, 4, 8, 12):
+                expected[ids[src], ids[dst], "read", first + page + offset, 4] += 1
+    for src, dst, address in writes:
+        expected[ids[src], ids[dst], "write", int(address, 16), 4] += 1
+    traced = Counter(
+        (int(src), int(dst), operation, int(address, 16), int(size))
+        for src, dst, operation, size, address in re.findall(
+            r"vfu: committed fabric effect request=\d+ (\d+) -> (\d+): "
+            r"op=(read|write), backing_id=[1-9]\d*, offset=\d+, bytes=(\d+), "
             r"map_id=[1-9]\d*, gpu_va=(0x[0-9a-f]+),",
             server,
         )
-        if sorted((int(address, 16), int(size)) for size, address in traced) != sorted(expected):
-            raise RuntimeError(
-                f"Peer read {requester}->{owner}: expected {expected}, "
-                f"trace has {traced} in {output}/server.log"
-            )
+    )
+    if traced != expected:
+        raise RuntimeError(f"Peer effects differ: missing={expected - traced}, extra={traced - expected} in {output}")
+    # The server also counts effects with no mapping metadata. Those records
+    # cannot match the address pattern above and must not go unaccounted for.
+    summaries = re.findall(r"fabric effect trace captured=(\d+), dropped=(\d+)\b", server)
+    count = sum(traced.values())
+    if summaries != [(str(count), "0")]:
+        raise RuntimeError(
+            f"Expected {count} captured peer effects and no drops, got {summaries} in {output}/server.log"
+        )
 
 
 def check_recovery(output):
@@ -306,15 +337,7 @@ def main():
             if len(copies) != 1 or int(copies[0]) == 0:
                 raise RuntimeError(f"Missing a positive SDMA page-table copy count in {output}/guest.log")
         log = (output / "server.log").read_text()
-        check_peer_reads(output, log, runs=1 if args.case == "GuestPeer" else 2)
-        if not re.search(
-            r"committed fabric effect request=\d+ 1251 -> 1250: "
-            r"op=write, backing_id=[1-9]\d*, offset=\d+, bytes=4\b",
-            log,
-        ):
-            raise RuntimeError(f"Missing four-byte peer write in {output}/server.log")
-        if not re.search(r"fabric effect trace captured=[1-9]\d*, dropped=0\b", log):
-            raise RuntimeError(f"Incomplete fabric trace in {output}/server.log")
+        check_peer_effects(output, log, config / topology, runs=1 if args.case == "GuestPeer" else 2)
     return 0
 
 
