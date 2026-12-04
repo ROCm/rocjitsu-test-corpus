@@ -26,6 +26,14 @@ Development-time manual captures on R9700 covered 1, 7 and 256 groups, including
 manual qualification, not committed automated tests. Checkpoints 639–640
 exercise packed-dot DPP permutations. The shipped smoke has no hardware oracle.
 
+At checkpoint 658 (`global_load_tr_b64`), manual R9700 and rocjitsu
+(`e1fcace5d62`) wave64 captures disagree on the placement of 32 lanes.
+For example, v20 in lane 8 is `1c181410` on hardware and `2c282420` in
+simulation. Lane 32 shows the reverse. A standalone probe with
+non-overlapping eight-byte rows reproduced the swap. The rolling digests
+diverge through checkpoint 683 for all three seeds. For seed index 0,
+raw register dumps agree again from checkpoint 659 onward.
+
 ## RDNA3
 
 The gfx1100 wave32 port was exercised on W7900 during development. Its audit

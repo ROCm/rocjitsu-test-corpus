@@ -455,6 +455,8 @@ v_cmp_ne_u32 vcc, 0, v9
 s_nop 1
 v_cndmask_b32 v7, v7, v8, vcc
 v_and_b32 v9, 3, v3
+v_lshrrev_b32 v10, 4, v3
+v_add_u32 v9, v9, v10
 v_lshlrev_b32 v9, 2, v9
 v_alignbit_b32 v7, v7, v7, v9
 

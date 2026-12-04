@@ -28,6 +28,8 @@ s_lshl_b32 s12, \group, 12
 s_add_u32 s14, s14, s12
 s_addc_u32 s15, s15, 0
 v_and_b32 v38, 64-\wave, v0
+; Wave32 atomics use one slot at the start of each 2 KiB slice.
+v_lshlrev_b32 v38, 6, v38
 .endm
 
 .macro gh_global_atomic_add_f32 arch, result
