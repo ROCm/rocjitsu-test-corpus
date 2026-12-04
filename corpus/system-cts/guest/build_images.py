@@ -78,9 +78,9 @@ def stage_rccl_code(root, sdk, libraries):
 
 
 def build(args):
-    base, sdk, sim = (
-        p.resolve(strict=True) for p in (args.base, args.rocm, args.build)
-    )
+    base = args.base.resolve(strict=True)
+    sdk = args.rocm.resolve(strict=True)
+    rank = args.rank.resolve(strict=True)
     assets = Path(__file__).resolve().parent
     out = args.output.resolve()
     if out.exists():
@@ -106,7 +106,7 @@ def build(args):
         generate(firmware)
         subprocess.run(
             [
-                sim / "tools/rj-ip-discovery/rj-ip-discovery",
+                args.ip_discovery.resolve(strict=True),
                 "gfx1250",
                 firmware / "ip_discovery.bin",
             ],
@@ -133,7 +133,6 @@ def build(args):
                 ],
                 check=True,
             )
-        rank = sim / "tests/hip_rccl_gfx1250_test"
         libraries = {}
         inputs = {
             key: os.path.relpath(base / path, out)
@@ -182,6 +181,6 @@ def build(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("base", "rocm", "build", "output"):
+    for name in ("base", "rocm", "rank", "ip-discovery", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     build(parser.parse_args())

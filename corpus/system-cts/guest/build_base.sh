@@ -4,10 +4,10 @@
 # Build portable QEMU, the guest kernel, and its stock AMDGPU module closure.
 set -euo pipefail
 if [[ $# != 2 ]]; then
-  echo "usage: $0 ROCJITSU_SOURCE_DIR OUTPUT_DIRECTORY" >&2
+  echo "usage: $0 QEMU_PATCH_SCRIPT OUTPUT_DIRECTORY" >&2
   exit 2
 fi
-rocjitsu=$(realpath "$1")
+qemu_patch_script=$(realpath "$1")
 out=$(realpath -m "$2")
 guest=$(dirname "$(realpath "$0")")
 release=6.17.0-23-generic
@@ -61,7 +61,7 @@ python3 "$guest/stage_modules.py" "$work/kernel" "$release" "$work/dkms" "$base/
 rm -rf -- "$work/dkms" "$work/kernel" "$work/packages"
 
 git clone --quiet --depth 1 --branch v10.1.0 https://gitlab.com/qemu-project/qemu.git qemu
-bash "$rocjitsu/scripts/apply-qemu-pcie-fixes.sh" "$work/qemu"
+bash "$qemu_patch_script" "$work/qemu"
 mkdir qemu-build
 cd qemu-build
 ../qemu/configure --target-list=x86_64-softmmu --without-default-features \

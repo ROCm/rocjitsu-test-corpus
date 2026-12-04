@@ -111,7 +111,7 @@ bool VfioUserClient::send(uint16_t command, std::span<const std::byte> payload, 
   // server reading a header whose msg_size never arrives -- framing corruption
   // that looks like a protocol bug rather than a short write. Only the first
   // sendmsg carries the descriptor; the remainder is a plain byte stream.
-  ssize_t sent = ::sendmsg(socket_, &message, 0);
+  ssize_t sent = ::sendmsg(socket_, &message, MSG_NOSIGNAL);
   if (sent < 0) {
     return false;
   }
@@ -127,7 +127,7 @@ bool VfioUserClient::send(uint16_t command, std::span<const std::byte> payload, 
       rest = payload.data() + (done - sizeof(header));
       remaining = total - done;
     }
-    const ssize_t more = ::send(socket_, rest, remaining, 0);
+    const ssize_t more = ::send(socket_, rest, remaining, MSG_NOSIGNAL);
     if (more <= 0) {
       return false;
     }
@@ -136,12 +136,15 @@ bool VfioUserClient::send(uint16_t command, std::span<const std::byte> payload, 
   return done == total;
 }
 
-bool VfioUserClient::receive(std::vector<std::byte> &payload) {
+bool VfioUserClient::receive(uint16_t message_id, uint16_t command,
+                             std::vector<std::byte> &payload) {
   vfio_user_header header{};
   if (!read_exactly(socket_, &header, sizeof(header))) {
     return false;
   }
-  if (header.msg_size < sizeof(header) || header.msg_size > kMaxReplyBytes) {
+  if (header.msg_id != message_id || header.cmd != command ||
+      (header.flags & VFIO_USER_F_TYPE_MASK) != VFIO_USER_F_TYPE_REPLY ||
+      header.msg_size < sizeof(header) || header.msg_size > kMaxReplyBytes) {
     return false;
   }
 
@@ -157,10 +160,12 @@ bool VfioUserClient::receive(std::vector<std::byte> &payload) {
 
 bool VfioUserClient::request(uint16_t command, std::span<const std::byte> payload, int fd,
                              std::vector<std::byte> &reply) {
-  return send(command, payload, fd) && receive(reply);
+  last_reply_was_error_ = false;
+  const uint16_t message_id = next_message_id_;
+  return send(command, payload, fd) && receive(message_id, command, reply);
 }
 
-bool VfioUserClient::connect(const std::string &socket_path, std::size_t max_version_reply_bytes) {
+bool VfioUserClient::connect(const std::string &socket_path) {
   // Refused rather than truncated: snprintf would silently shorten an overlong
   // path and then connect to a DIFFERENT socket, which presents as the server
   // never answering.
@@ -171,8 +176,13 @@ bool VfioUserClient::connect(const std::string &socket_path, std::size_t max_ver
 
   close_socket();
   last_reply_was_error_ = false;
-  socket_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  socket_ = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (socket_ < 0) {
+    return false;
+  }
+
+  if (!set_io_timeout(std::chrono::seconds(5))) {
+    close_socket();
     return false;
   }
 
@@ -202,8 +212,13 @@ bool VfioUserClient::connect(const std::string &socket_path, std::size_t max_ver
     close_socket();
     return false;
   }
-  if (max_version_reply_bytes != 0 &&
-      sizeof(vfio_user_header) + reply.size() > max_version_reply_bytes) {
+  vfio_user_version response{};
+  if (reply.size() < sizeof(response)) {
+    close_socket();
+    return false;
+  }
+  std::memcpy(&response, reply.data(), sizeof(response));
+  if (response.major != LIB_VFIO_USER_MAJOR || response.minor > LIB_VFIO_USER_MINOR) {
     close_socket();
     return false;
   }
@@ -329,8 +344,8 @@ bool VfioUserClient::region_write(uint32_t region, uint64_t offset,
 }
 
 bool VfioUserClient::dma_map(uint64_t iova, uint64_t size, int fd, uint64_t fd_offset,
-                             uint32_t padding_bytes, bool writable) {
-  std::vector<std::byte> payload(sizeof(vfio_user_dma_map) + padding_bytes);
+                             bool writable) {
+  std::array<std::byte, sizeof(vfio_user_dma_map)> payload{};
   vfio_user_dma_map request_body{};
   request_body.argsz = static_cast<uint32_t>(payload.size());
   request_body.flags = VFIO_USER_F_DMA_REGION_READ | (writable ? VFIO_USER_F_DMA_REGION_WRITE : 0);

@@ -21,7 +21,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -31,21 +30,18 @@ namespace rocjitsu::test {
 /// @brief A client connection to a vfio-user server.
 class VfioUserClient {
 public:
+  VfioUserClient() = default;
+  VfioUserClient(const VfioUserClient &) = delete;
+  VfioUserClient &operator=(const VfioUserClient &) = delete;
+
   /// @brief Close the connection, if one is open.
   ~VfioUserClient();
 
   /// @brief Connect to @p socket_path and negotiate a protocol version.
   /// @param[in] socket_path Filesystem path of the server's AF_UNIX socket.
-  /// @param[in] max_version_reply_bytes Maximum total VERSION reply size, or zero for no limit.
   /// @retval true The server accepted the connection and the version handshake.
-  [[nodiscard]] bool connect(const std::string &socket_path,
-                             std::size_t max_version_reply_bytes = 0);
+  [[nodiscard]] bool connect(const std::string &socket_path);
   [[nodiscard]] bool last_reply_was_error() const noexcept { return last_reply_was_error_; }
-
-  /// @brief Bound a pending protocol request on this connected test socket.
-  /// @details Set before launching a request on another thread. The socket's
-  /// send and receive calls return failure if the server does not make progress.
-  [[nodiscard]] bool set_io_timeout(std::chrono::seconds timeout);
 
   /// @brief Read the number of regions and interrupts the device advertises.
   /// @param[out] region_count Regions reported.
@@ -100,9 +96,9 @@ public:
   ///               away from the device, so a true return does not mean the
   ///               device can reach it.
   /// @param[in] fd_offset Offset into @p fd of the window base.
-  /// @param[in] padding_bytes Extra zeroed ordinary-map payload bytes.
+  /// @param[in] writable Advertise writing as well as reading for this mapping.
   [[nodiscard]] bool dma_map(uint64_t iova, uint64_t size, int fd, uint64_t fd_offset,
-                             uint32_t padding_bytes = 0, bool writable = true);
+                             bool writable = true);
 
   /// @brief Withdraw a previously shared window.
   /// @param[in] iova Guest-physical base address of the window.
@@ -112,9 +108,11 @@ public:
   [[nodiscard]] bool device_reset();
 
 private:
+  [[nodiscard]] bool set_io_timeout(std::chrono::seconds timeout);
   [[nodiscard]] bool set_irqs(uint32_t index, uint32_t flags, uint32_t count, int fd);
   [[nodiscard]] bool send(uint16_t command, std::span<const std::byte> payload, int fd);
-  [[nodiscard]] bool receive(std::vector<std::byte> &payload);
+  [[nodiscard]] bool receive(uint16_t message_id, uint16_t command,
+                             std::vector<std::byte> &payload);
   [[nodiscard]] bool request(uint16_t command, std::span<const std::byte> payload, int fd,
                              std::vector<std::byte> &reply);
 

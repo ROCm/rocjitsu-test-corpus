@@ -1,20 +1,40 @@
 name: Test the VFIO-user transport
-description: Run the socket transport, PCI lifecycle, and host launcher tests
+description: Build the corpus tools independently and exercise the selected installed simulator
 inputs:
+  install-prefix:
+    description: Installation of a VFIO-enabled rocjitsu
+    required: true
   build-dir:
-    description: Configured rocjitsu build with the corpus system CTS enabled
+    description: Output directory for the standalone system CTS and RCCL ranks
     required: true
 runs:
   using: composite
   steps:
     - shell: bash
       env:
+        INSTALL_PREFIX: ${{ inputs.install-prefix }}
         BUILD_DIR: ${{ inputs.build-dir }}
       run: |
-        cases=(VfioTransport 'Launcher\.run_vfio_guest' 'Launcher\.run_rccl_scaleout'
+        root="$GITHUB_ACTION_PATH/../../../corpus/system-cts"
+        "$INSTALL_PREFIX/bin/rocjitsu" --check-vfio-user
+        sdk=$(rocm-sdk path --root)
+        cmake -S "$root/rccl" -B "$BUILD_DIR/rccl" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="$sdk" -DCMAKE_HIP_COMPILER_ROCM_ROOT="$sdk" \
+          -DCMAKE_HIP_COMPILER="$sdk/lib/llvm/bin/clang++" '-DCMAKE_HIP_ARCHITECTURES=gfx950;gfx1250' \
+          -DROCJITSU_EXECUTABLE="$INSTALL_PREFIX/bin/rocjitsu" \
+          -DROCJITSU_CONFIG_DIR="$INSTALL_PREFIX/share/rocjitsu/configs"
+        cmake --build "$BUILD_DIR/rccl" --parallel
+        cmake -S "$root" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DROCJITSU_EXECUTABLE="$INSTALL_PREFIX/bin/rocjitsu" \
+          -DROCJITSU_CTS_RANK="$BUILD_DIR/rccl/hip_rccl_gfx1250_test" \
+          -DROCJITSU_CTS_GUEST_INPUTS="$RUNNER_TEMP/vfio-cts/images/inputs.json"
+        cmake --build "$BUILD_DIR" --parallel
+        for case in RcclTcpBootstrap RcclDaemonLauncher; do
+          ctest --test-dir "$BUILD_DIR/rccl" --output-on-failure --no-tests=error -R "^$case$"
+        done
+        cases=(VfioTransport 'Launcher\.run_rccl_scaleout'
                'Launcher\.run_rccl_pod_emulated_node' 'Launcher\.rccl_pod_evidence'
                'Launcher\.run_workload' VfioSocketAliases)
         for case in "${cases[@]}"; do
-          ctest --test-dir "$BUILD_DIR/tests/system-cts" --output-on-failure \
-            --no-tests=error -R "^SystemCTS\.${case}$"
+          ctest --test-dir "$BUILD_DIR" --output-on-failure --no-tests=error -R "^SystemCTS\.${case}$"
         done
