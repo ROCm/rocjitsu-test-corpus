@@ -224,7 +224,7 @@ def main():
                     "--fabric-effect-trace",
                     "--append",
                     "console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=2 amdgpu.emu_mode=1 "
-                    "amdgpu.fw_load_type=0 amdgpu.vm_update_mode=3 amdgpu.vramlimit=1024 "
+                    f"amdgpu.fw_load_type=0 amdgpu.vm_update_mode={3 if recovery else 0} amdgpu.vramlimit=1024 "
                     + driver_args,
                     "--expect-log",
                     "guest: recovery PASS" if recovery else "guest: owner-peer-refetch PASS",
@@ -272,6 +272,11 @@ def main():
     if args.case in ("GuestPeer", "GuestRecovery"):
         if args.case == "GuestRecovery":
             check_recovery(output)
+        else:
+            guest = (output / "guest.log").read_text(errors="replace")
+            copies = re.findall(r"^guest: SDMA page-table copies observed=(\d+)$", guest, re.M)
+            if len(copies) != 1 or int(copies[0]) == 0:
+                raise RuntimeError(f"Missing a positive SDMA page-table copy count in {output}/guest.log")
         log = (output / "server.log").read_text()
         check_peer_reads(output, log, runs=2 if args.case == "GuestRecovery" else 1)
         if not re.search(
