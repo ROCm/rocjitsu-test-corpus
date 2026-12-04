@@ -55,10 +55,13 @@ python3 "$CORPUS/corpus/system-cts/run_workload.py" GuestRecovery --require-msix
 
 The [corpus workflow](../../.github/workflows/vfio-system-cts.yml) runs on
 relevant pull requests, pushes to `develop`, and manual dispatch. It builds
-the rocm-systems revision pinned in that workflow and tests this checkout.
-Use that revision to reproduce the corpus job locally. Restore tracking of
-`develop` once it supports this suite. The rocm-systems Release job builds
-its own simulator checkout and selects the corpus revision in its workflow.
+rocjitsu from rocm-systems `develop` and tests this corpus checkout. The
+rocm-systems Release job tests its simulator checkout against the VFIO suite
+on rocjitsu-test-corpus `develop`.
+
+To reproduce a run, use the commit IDs recorded by the two checkout steps.
+For a manual run of the corpus workflow, set `rocm_systems_ref` to the
+simulator branch, tag, or commit you want to test.
 
 Both lanes run the socket transport and launcher checks first. They restore
 a checksummed QEMU/kernel/AMDGPU base or build it from upstream sources on a
