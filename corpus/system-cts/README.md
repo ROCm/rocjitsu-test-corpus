@@ -15,7 +15,7 @@ build so that reset and fault-injection cases can observe internal state.
 | `EmulatedPod` | Four daemons, two GPUs per node. Eight ranks exercise local P2P and inter-node NET/Socket at two payload sizes. Route totals must agree with the fabric trace. |
 | `GuestPeer` | A stock-driver two-GPU QEMU guest first checks a cached owner value before and after a four-byte peer write. Each GPU then reads values spanning two page boundaries on its peer. Check the values, destination guards, and exact addresses and lengths of the committed reads in both directions. |
 | `GuestNetwork` | Two QEMU guests with one VFIO GPU each run all five collectives over virtio NET/Socket. The configured payload is 1,026 floats (4,104 bytes). Each rank checks its 513-float share (2,052 bytes) of the ReduceScatter result. |
-| `GuestPod` | Four QEMU guests with two VFIO devices each run the eight-rank workload. The controller verifies every rank, both sizes, driver module hash, local and network channels, and lossless directed effect traces. |
+| `GuestPod` | Four QEMU guests run byte-checked HIP transfers on both devices before the eight-rank RCCL workload. Each node keeps both allocations live, varies the payload by device and round, and verifies guards through page and 4 MiB transfers. The controller checks every rank, both collective sizes, the driver module hash, local and network channels, and lossless directed effect traces. |
 
 The multi-node cases run on one Linux host. The QEMU guests use distinct TCP/IP
 stacks, a virtio NIC per guest and a local multicast segment. These tests

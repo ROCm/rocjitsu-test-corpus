@@ -60,6 +60,43 @@ class PodEvidenceTest(unittest.TestCase):
                             path, 1, driver_hash, pod.NETWORK_PAIR, rank_hash
                         )
 
+    def test_pod_requires_complete_guarded_copies(self):
+        copy = "pod: node=0 copy_gpus=2 rounds=4 result=PASS"
+        records = [
+            "pod: node=0 gpu=0 bdf=0000:03:00.0",
+            "pod: node=0 gpu=1 bdf=0000:04:00.0",
+            "pod: node=0 gpu_count=2 driver_sha256=" + "a" * 64,
+            "pod: node=0 rank_sha256=" + "b" * 64,
+            "pod: node=0 nic_ip=10.77.0.1 peer=10.77.0.2 PASS",
+            copy,
+        ]
+        for size in pod.SIZES:
+            for rank in range(2):
+                records.extend(
+                    [
+                        f"pod: rank={rank} size={size} exit=0",
+                        f"pod: === rank={rank} size={size} log ===",
+                        f"pod: rank={rank} gpu={rank} size={size} begin",
+                    ]
+                )
+        records.append("pod: node=0 result=PASS")
+        log = "\n".join(records)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "guest.log"
+            path.write_text(log)
+            self.assertEqual(pod.guest_sections(path, 0).bus_ids, (0x3000, 0x4000))
+            for invalid in (
+                "",
+                copy + "\n" + copy,
+                copy.replace("node=0", "node=1"),
+                copy.replace("rounds=4", "rounds=3"),
+                copy.replace("PASS", "FAIL"),
+            ):
+                with self.subTest(invalid=invalid):
+                    path.write_text(log.replace(copy, invalid))
+                    with self.assertRaisesRegex(pod.GateError, "round trips"):
+                        pod.guest_sections(path, 0)
+
     def test_channel_belongs_to_reported_rank_and_transport(self):
         rank = 1
 

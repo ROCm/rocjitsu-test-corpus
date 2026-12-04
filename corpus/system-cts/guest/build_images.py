@@ -117,20 +117,22 @@ def build(args):
             (root / "usr/share/libdrm").mkdir(parents=True)
             shutil.copy2(ids, root / "usr/share/libdrm")
         probe = work / "hip_owner_peer_refetch"
-        subprocess.run(
-            [
-                sdk / "lib/llvm/bin/amdclang++",
-                "-x",
-                "hip",
-                f"--rocm-path={sdk}",
-                "--offload-arch=gfx1250",
-                "-O2",
-                assets / "hip_owner_peer_refetch.cpp",
-                "-o",
-                probe,
-            ],
-            check=True,
-        )
+        copy_probe = work / "hip_copy_roundtrip"
+        for binary in (probe, copy_probe):
+            subprocess.run(
+                [
+                    sdk / "lib/llvm/bin/amdclang++",
+                    "-x",
+                    "hip",
+                    f"--rocm-path={sdk}",
+                    "--offload-arch=gfx1250",
+                    "-O2",
+                    assets / (binary.name + ".cpp"),
+                    "-o",
+                    binary,
+                ],
+                check=True,
+            )
         rank = sim / "tests/hip_rccl_gfx1250_test"
         libraries = {}
         inputs = {
@@ -149,6 +151,8 @@ def build(args):
             copy_dependencies(binary, root, libraries, sdk)
             if case == "pod":
                 stage_rccl_code(root, sdk, libraries)
+                copy_dependencies(copy_probe, root, libraries, sdk)
+                shutil.copy2(copy_probe, root / "opt/rocjitsu/bin" / copy_probe.name)
             executable = root / "opt/rocjitsu/bin" / binary.name
             shutil.copy2(binary, executable)
             if case == "pod":
