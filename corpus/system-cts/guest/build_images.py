@@ -104,14 +104,6 @@ def build(args):
         shutil.copytree(base / "modules", root / "modules")
         firmware = root / "lib/firmware/amdgpu"
         generate(firmware)
-        subprocess.run(
-            [
-                args.ip_discovery.resolve(strict=True),
-                "gfx1250",
-                firmware / "ip_discovery.bin",
-            ],
-            check=True,
-        )
         ids = Path("/usr/share/libdrm/amdgpu.ids")
         if ids.is_file():
             (root / "usr/share/libdrm").mkdir(parents=True)
@@ -181,6 +173,6 @@ def build(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("base", "rocm", "rank", "ip-discovery", "output"):
+    for name in ("base", "rocm", "rank", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     build(parser.parse_args())

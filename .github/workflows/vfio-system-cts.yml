@@ -102,7 +102,6 @@ jobs:
       - uses: ./corpus/.github/actions/test-vfio-workloads
         with:
           qemu-patch-script: ${{ github.workspace }}/rocm-systems/emulation/rocjitsu/scripts/apply-qemu-pcie-fixes.sh
-          ip-discovery: ${{ github.workspace }}/build/tools/rj-ip-discovery/rj-ip-discovery
           build-dir: ${{ github.workspace }}/system-cts-build
 
       - name: Package the qualified guest bundle

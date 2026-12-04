@@ -4,9 +4,6 @@ inputs:
   qemu-patch-script:
     description: Pinned patch recipe used only to build the qualified QEMU bundle
     required: true
-  ip-discovery:
-    description: Path to the discovery table generator for guest image preparation
-    required: true
   build-dir:
     description: Standalone corpus build previously configured by test-vfio-transport
     required: true
@@ -55,7 +52,6 @@ runs:
       shell: bash
       env:
         BUILD_DIR: ${{ inputs.build-dir }}
-        IP_DISCOVERY: ${{ inputs.ip-discovery }}
       run: |
         guest="$GITHUB_ACTION_PATH/../../../corpus/system-cts/guest"
         python -m venv "$RUNNER_TEMP/vfio-guest-sdk"
@@ -71,7 +67,7 @@ runs:
         export LD_LIBRARY_PATH="$ROCM_PATH/lib${pythonLocation:+:$pythonLocation/lib}"
         "$guest_python" "$guest/build_images.py" \
           --base "$RUNNER_TEMP/vfio-cts/base" --rocm "$ROCM_PATH" \
-          --rank "$BUILD_DIR/rccl/hip_rccl_gfx1250_test" --ip-discovery "$IP_DISCOVERY" \
+          --rank "$BUILD_DIR/rccl/hip_rccl_gfx1250_test" \
           --output "$RUNNER_TEMP/vfio-cts/images"
 
     - name: Run the four-node topology, RCCL and QEMU workloads

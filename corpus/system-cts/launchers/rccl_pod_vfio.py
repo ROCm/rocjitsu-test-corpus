@@ -524,7 +524,7 @@ def run(args: argparse.Namespace) -> dict:
                 break
             node_output = output / f"node{node}"
             kernel_args = (
-                "console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=2 "
+                "console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=1 "
                 "amdgpu.emu_mode=1 amdgpu.fw_load_type=0 amdgpu.vm_update_mode=3 "
                 "amdgpu.gpu_recovery=0 amdgpu.vramlimit=1024 amdgpu.ip_block_mask=0x3f "
                 f"rocjitsu.pod.node={node} rocjitsu.pod.run_id={run_id} "
