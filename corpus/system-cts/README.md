@@ -15,6 +15,7 @@ build so that reset and fault-injection cases can observe internal state.
 | `EmulatedPod` | Four daemons, two GPUs per node. Eight ranks exercise local P2P and inter-node NET/Socket at two payload sizes. Route totals must agree with the fabric trace. |
 | `GuestPeer` | A stock-driver two-GPU QEMU guest first checks a cached owner value before and after a four-byte peer write. Each GPU then reads values spanning two page boundaries on its peer. Check the values, destination guards, and exact addresses and lengths of the committed reads in both directions. |
 | `GuestRecovery` | The stock driver resets the first GPU through its admin debugfs entry. Require same-device MODE2 and kernel recovery success, debugfs status zero, and fresh two-GPU HIP work with checked peer data before and after. |
+| `GuestLimitedVram` | Boot the two-node manifest's single local PCI function with a 256 MiB VRAM limit. Verify BAR0 and the driver's VRAM size in sysfs. Require an oversized HIP allocation to fail, then check four guarded host/device copy rounds on the same GPU. |
 | `GuestNetwork` | Two QEMU guests with one VFIO GPU each run all five collectives over virtio NET/Socket. The configured payload is 1,026 floats (4,104 bytes). Each rank checks its 513-float share (2,052 bytes) of the ReduceScatter result. |
 | `GuestPod` | Four QEMU guests run byte-checked HIP transfers on both devices before the eight-rank RCCL workload. Each node keeps both allocations live, varies the payload by device and round, and verifies guards through page and 4 MiB transfers. The guest MSI-X interrupt count must advance on each PCI function's own vector during these transfers. The controller checks every rank, both collective sizes, the driver module hash, local and network channels, and lossless directed effect traces. |
 
@@ -26,6 +27,11 @@ control disables RCCL P2P and shared memory. The guests execute
 gfx1250 workloads directly with ROCr HotSwap disabled. Hardware link bandwidth and
 cross-host deployment require separate measurements. The four-guest test
 allocates four vCPUs and 12 GiB per guest and uses QEMU TCG.
+
+The pinned driver reserves 150 MiB of VRAM for firmware on this GPU without a
+BIOS. At a 256 MiB VRAM limit, KFD rejected the pinned RCCL code object's
+122,630,144-byte allocation with `ENOMEM`. The NET/Socket collective case
+uses the same 256 MiB BAR0 with 1 GiB of driver-managed VRAM.
 
 ## CI
 
@@ -40,7 +46,7 @@ Both lanes run the socket transport and launcher checks first. They restore
 a checksummed QEMU/kernel/AMDGPU base or build it from upstream sources on a
 cache miss. Each run builds its two initramfs images using the simulator's
 rank binary and the [guest SDK pins](guest/requirements.txt), then requires
-all ten workload cases. The daemon and topology tests use the host Release
+all eleven workload cases. The daemon and topology tests use the host Release
 SDK. The guest pin is independent so a host SDK update cannot silently
 change what the stock kernel driver runs.
 

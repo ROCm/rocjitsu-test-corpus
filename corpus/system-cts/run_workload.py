@@ -83,7 +83,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "case",
-        choices=("Network", "EmulatedPod", "GuestPeer", "GuestRecovery", "GuestNetwork", "GuestPod"),
+        choices=(
+            "Network",
+            "EmulatedPod",
+            "GuestPeer",
+            "GuestRecovery",
+            "GuestLimitedVram",
+            "GuestNetwork",
+            "GuestPod",
+        ),
     )
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--rocjitsu", type=Path, required=True)
@@ -102,7 +110,7 @@ def main():
     common = ["--rocjitsu", args.rocjitsu.resolve(strict=True), "--output", output]
     topology = (
         "gfx1250_mi455x_kmd_2node_net.json"
-        if args.case in ("Network", "GuestNetwork")
+        if args.case in ("Network", "GuestNetwork", "GuestLimitedVram")
         else "gfx1250_mi455x_kmd_4node_2gpu_if.json"
     )
     common += ["--config", config / topology]
@@ -137,7 +145,38 @@ def main():
                 return (manifest.parent / inputs[name]).resolve(strict=True)
 
             common += ["--qemu", artifact("qemu"), "--kernel", artifact("kernel")]
-            if args.case in ("GuestPeer", "GuestRecovery"):
+            if args.case == "GuestLimitedVram":
+                command = [
+                    guest_launcher,
+                    "--node",
+                    "node0",
+                    "--initramfs",
+                    artifact("peer_initramfs"),
+                    "--socket",
+                    output / "gpu0.sock",
+                    "--accel",
+                    "tcg",
+                    "--smp",
+                    "2",
+                    "--memory",
+                    "4G",
+                    "--append",
+                    "console=ttyS0 rdinit=/init panic=-1 amdgpu.discovery=2 "
+                    "amdgpu.emu_mode=1 amdgpu.fw_load_type=0 amdgpu.vm_update_mode=3 "
+                    "amdgpu.gpu_recovery=0 amdgpu.vramlimit=256 amdgpu.ip_block_mask=0x3f "
+                    "rocjitsu.limited_vram=1",
+                    "--expect-log",
+                    "limited-vram: bar0_bytes=268435456 vram_bytes=268435456",
+                    "--expect-log",
+                    "limited-vram: oversized allocation rejected",
+                    "--expect-log",
+                    "pod: node=0 copy_gpus=1 rounds=4 result=PASS",
+                    "--expect-log",
+                    "guest: limited-vram PASS",
+                    "--reject-log",
+                    "Kernel panic",
+                ]
+            elif args.case in ("GuestPeer", "GuestRecovery"):
                 recovery = args.case == "GuestRecovery"
                 driver_args = (
                     "amdgpu.gpu_recovery=1 amdgpu.dpm=1 amdgpu.ip_block_mask=0x7f rocjitsu.recovery=1"

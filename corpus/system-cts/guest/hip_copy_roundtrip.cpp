@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -21,13 +22,13 @@ void check(hipError_t status, const char *operation) {
 
 // Keep both device allocations live until both writes finish. A read that
 // aliases the other VFIO device then returns that device's distinct pattern.
-bool round_trip(int node, int round, size_t bytes) {
+bool round_trip(int node, int gpu_count, int round, size_t bytes) {
   constexpr size_t guard = 37;
   constexpr uint8_t device_guard = 0xa5;
   constexpr uint8_t host_guard = 0x3c;
   std::array<uint8_t *, 2> devices{};
   std::array<std::vector<uint8_t>, 2> expected;
-  for (int gpu = 0; gpu < 2; ++gpu) {
+  for (int gpu = 0; gpu < gpu_count; ++gpu) {
     auto &data = expected[gpu];
     // The inner guard bands are checked on the device and the outer bands
     // on the host. Use different values to expose an over-copy at either end.
@@ -49,7 +50,7 @@ bool round_trip(int node, int round, size_t bytes) {
     std::fill_n(data.end() - 2 * guard, guard, device_guard);
   }
 
-  for (int gpu = 0; gpu < 2; ++gpu) {
+  for (int gpu = 0; gpu < gpu_count; ++gpu) {
     const auto &data = expected[gpu];
     std::vector<uint8_t> actual(data.size(), host_guard);
     check(hipSetDevice(gpu), "select GPU for read");
@@ -71,20 +72,35 @@ bool round_trip(int node, int round, size_t bytes) {
 } // namespace
 
 int main(int argc, char **argv) {
-  if (argc != 2 || argv[1][0] < '0' || argv[1][0] > '3' || argv[1][1] != '\0') {
-    std::fprintf(stderr, "expected one node ordinal in [0, 3]\n");
+  const bool limited_vram = argc == 3 && std::string_view(argv[2]) == "--limited-vram";
+  if ((!limited_vram && argc != 2) || argv[1][0] < '0' || argv[1][0] > '3' || argv[1][1] != '\0') {
+    std::fprintf(stderr, "expected a node ordinal in [0, 3] and optional --limited-vram\n");
     return 1;
   }
   const int node = argv[1][0] - '0';
   int gpu_count = 0;
   check(hipGetDeviceCount(&gpu_count), "enumerate HIP devices");
-  if (gpu_count != 2) {
-    std::fprintf(stderr, "expected two HIP devices, got %d\n", gpu_count);
+  const int expected_gpus = limited_vram ? 1 : 2;
+  if (gpu_count != expected_gpus) {
+    std::fprintf(stderr, "expected %d HIP devices, got %d\n", expected_gpus, gpu_count);
     return 1;
+  }
+  if (limited_vram) {
+    void *allocation = nullptr;
+    const hipError_t result = hipMalloc(&allocation, 257u << 20);
+    if (result != hipErrorOutOfMemory) {
+      std::fprintf(stderr, "expected allocation larger than guest VRAM to fail, got %s\n",
+                   hipGetErrorString(result));
+      if (result == hipSuccess) {
+        check(hipFree(allocation), "free unexpected allocation");
+      }
+      return 1;
+    }
+    std::puts("limited-vram: oversized allocation rejected");
   }
   constexpr std::array<size_t, 4> sizes{4097, 4u << 20, (4u << 20) + 1, 4u << 20};
   for (size_t round = 0; round < sizes.size(); ++round) {
-    if (!round_trip(node, static_cast<int>(round), sizes[round])) {
+    if (!round_trip(node, gpu_count, static_cast<int>(round), sizes[round])) {
       return 1;
     }
   }
