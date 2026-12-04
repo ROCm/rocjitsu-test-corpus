@@ -13,7 +13,7 @@ build so that reset and fault-injection cases can observe internal state.
 | `Network` | Two daemon nodes, one GPU each. Both ranks must pass all five numerical collectives and report NET/Socket channels. |
 | `FourNodeMI455X.node0` through `.node3` | Launch each node of the shipped four-node MI455X configuration. Check its two KFD GPU IDs, names, unique IDs, PCI device IDs and gfx target, then require HIP to enumerate exactly two devices. |
 | `EmulatedPod` | Four daemons, two GPUs per node. Eight ranks exercise local P2P and inter-node NET/Socket at two payload sizes. Route totals must agree with the fabric trace. |
-| `GuestPeer` | A stock-driver two-GPU QEMU guest must see the owner's cached value twice, then the new value after a four-byte write through the requester-to-owner fabric route. |
+| `GuestPeer` | A stock-driver two-GPU QEMU guest first checks a cached owner value before and after a four-byte peer write. Each GPU then reads values spanning two page boundaries on its peer. Check the values, destination guards, and exact addresses and lengths of the committed reads in both directions. |
 | `GuestPod` | Four QEMU guests with two VFIO devices each run the eight-rank workload. The controller verifies every rank, both sizes, driver module hash, local and network channels, and lossless directed effect traces. |
 
 The multi-node cases run on one Linux host. The QEMU guests use distinct TCP/IP
@@ -28,9 +28,11 @@ allocates four vCPUs and 12 GiB per guest and uses QEMU TCG.
 
 The [corpus workflow](../../.github/workflows/vfio-system-cts.yml) runs on
 relevant pull requests, pushes to `develop`, and manual dispatch. It builds
-rocm-systems `develop` and tests the corpus checkout. The rocm-systems Release
-lane builds its simulator checkout and runs the same two actions from corpus
-`develop`.
+the rocm-systems revision pinned in that workflow and tests this checkout.
+Use that revision to reproduce the corpus job locally. Restore tracking of
+`develop` once it supports this suite. The rocm-systems Release job builds
+its own simulator checkout and selects the corpus revision in its workflow.
+
 Both lanes run the socket transport and launcher checks first. They restore
 a checksummed QEMU/kernel/AMDGPU base or build it from upstream sources on a
 cache miss. Each run builds its two initramfs images using the simulator's

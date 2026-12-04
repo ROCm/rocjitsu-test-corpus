@@ -7,6 +7,8 @@
 
 #include <hip/hip_runtime.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 
@@ -15,6 +17,8 @@ namespace {
 constexpr uint32_t kInitial = 0x13579bdfu;
 constexpr uint32_t kUpdated = 0x2468ace0u;
 constexpr size_t kPageBytes = 4096;
+constexpr size_t kPageWords = kPageBytes / sizeof(uint32_t);
+constexpr size_t kEdgeWords = 4;
 
 __device__ __forceinline__ uint32_t cacheable_owner_load(const uint32_t *owner) {
   // HIP volatile loads carry SCOPE_SYS and become UC in this model. Pin a
@@ -55,11 +59,74 @@ __global__ void requester_write_signal(volatile uint32_t *owner, volatile uint32
   *done = 1;
 }
 
+// A single lane reads the two words on either side of two consecutive page boundaries.
+__global__ void read_peer_page_edges(const volatile uint32_t *first, uint32_t *result) {
+  for (size_t edge = 0; edge < 2; ++edge) {
+    for (size_t i = 0; i < kEdgeWords; ++i) {
+      result[edge * kEdgeWords + i] = first[edge * kPageWords + i];
+    }
+  }
+}
+
 bool step(const char *name, hipError_t status) {
   std::printf("owner-peer-refetch: %s status=%d (%s)\n", name, static_cast<int>(status),
               hipGetErrorString(status));
   std::fflush(stdout);
   return status == hipSuccess;
+}
+
+bool check_peer_reads(int requester, int owner) {
+  std::array<uint32_t, 4 * kPageWords> source{};
+  for (size_t i = 0; i < source.size(); ++i) {
+    source[i] = (0x13570000u + static_cast<uint32_t>(i)) ^ (static_cast<uint32_t>(owner) << 24);
+  }
+  constexpr uint32_t guard = 0xfeedfaceu;
+  std::array<uint32_t, 2 * kEdgeWords + 2> result;
+  result.fill(guard);
+
+  uint32_t *remote = nullptr;
+  uint32_t *local = nullptr;
+  int can_access = 0;
+  if (!step("hipDeviceCanAccessPeer", hipDeviceCanAccessPeer(&can_access, requester, owner)) ||
+      !can_access || !step("select source device", hipSetDevice(owner)) ||
+      !step("allocate peer source", hipMalloc(&remote, sizeof(source))) ||
+      !step("seed peer source",
+            hipMemcpy(remote, source.data(), sizeof(source), hipMemcpyHostToDevice)) ||
+      !step("select reading device", hipSetDevice(requester)) ||
+      !step("enable peer reads", hipDeviceEnablePeerAccess(owner, 0)) ||
+      !step("allocate guarded result", hipMalloc(&local, sizeof(result))) ||
+      !step("seed guarded result",
+            hipMemcpy(local, result.data(), sizeof(result), hipMemcpyHostToDevice))) {
+    return false;
+  }
+
+  const size_t page_offset = (reinterpret_cast<uintptr_t>(remote) % kPageBytes) / sizeof(*remote);
+  const size_t first = 2 * kPageWords - page_offset - kEdgeWords / 2;
+  auto expected = result;
+  std::copy_n(source.begin() + first, kEdgeWords, expected.begin() + 1);
+  std::copy_n(source.begin() + first + kPageWords, kEdgeWords, expected.begin() + 1 + kEdgeWords);
+  hipLaunchKernelGGL(read_peer_page_edges, dim3(1), dim3(1), 0, 0, remote + first, local + 1);
+  if (!step("launch peer reads", hipGetLastError()) ||
+      !step("finish peer reads", hipDeviceSynchronize()) ||
+      !step("copy guarded result",
+            hipMemcpy(result.data(), local, sizeof(result), hipMemcpyDeviceToHost))) {
+    return false;
+  }
+
+  bool pass = true;
+  for (size_t i = 0; i < result.size(); ++i) {
+    if (result[i] != expected[i]) {
+      std::fprintf(stderr, "peer-read: requester=%d result[%zu]=%08x expected=%08x\n", requester,
+                   i, result[i], expected[i]);
+      pass = false;
+    }
+  }
+  std::printf("peer-read: requester=%d owner=%d first=%p result=%s\n", requester, owner,
+              static_cast<void *>(remote + first), pass ? "PASS" : "FAIL");
+  return step("free read result", hipFree(local)) &&
+         step("disable peer reads", hipDeviceDisablePeerAccess(owner)) &&
+         step("select source device", hipSetDevice(owner)) &&
+         step("free peer source", hipFree(remote)) && pass;
 }
 
 } // namespace
@@ -145,5 +212,5 @@ int main() {
   (void)hipSetDevice(0);
   (void)hipHostFree(host_control);
   (void)hipFree(allocation);
-  return pass ? 0 : 9;
+  return pass && check_peer_reads(1, 0) && check_peer_reads(0, 1) ? 0 : 9;
 }
