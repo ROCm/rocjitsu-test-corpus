@@ -14,7 +14,7 @@ build so that reset and fault-injection cases can observe internal state.
 | `FourNodeMI455X.node0` through `.node3` | Launch each node of the shipped four-node MI455X configuration. Check its two KFD GPU IDs, names, unique IDs, PCI device IDs and gfx target, then require HIP to enumerate exactly two devices. |
 | `EmulatedPod` | Four daemons, two GPUs per node. Eight ranks exercise local P2P and inter-node NET/Socket at two payload sizes. Route totals must agree with the fabric trace. |
 | `GuestPeer` | A stock-driver two-GPU QEMU guest first checks a cached owner value before and after a four-byte peer write. Each GPU then reads values spanning two page boundaries on its peer. Check the values, destination guards, and exact addresses and lengths of the committed reads in both directions. |
-| `GuestRecovery` | The stock driver resets the first GPU through its admin debugfs entry. Require same-device MODE2 and kernel recovery success, debugfs status zero, and fresh two-GPU HIP work with checked peer data before and after. |
+| `GuestRecovery` | Mask the first GPU’s MSI-X vector while the stock driver runs its IB ring self-test. Require the IH write pointer to advance with no delivered IRQ, then unmask and require IRQ delivery and a successful IB test without a fence fallback on that GPU. The stock driver then resets that GPU through its admin debugfs entry. Require same-device MODE2 and kernel recovery success, debugfs status zero, and fresh two-GPU HIP work with checked peer data before and after. |
 | `GuestLimitedVram` | Boot the two-node manifest's single local PCI function with a 256 MiB VRAM limit. Verify BAR0 and the driver's VRAM size in sysfs. Require an oversized HIP allocation to fail, then check four guarded host/device copy rounds on the same GPU. |
 | `GuestNetwork` | Two QEMU guests with one VFIO GPU each run all five collectives over virtio NET/Socket. The configured payload is 1,026 floats (4,104 bytes). Each rank checks its 513-float share (2,052 bytes) of the ReduceScatter result. |
 | `GuestPod` | Four QEMU guests run byte-checked HIP transfers on both devices before the eight-rank RCCL workload. Each node keeps both allocations live, varies the payload by device and round, and verifies guards through page and 4 MiB transfers. The guest MSI-X interrupt count must advance on each PCI function's own vector during these transfers. The controller checks every rank, both collective sizes, the driver module hash, local and network channels, and lossless directed effect traces. |
@@ -32,6 +32,13 @@ The pinned driver reserves 150 MiB of VRAM for firmware on this GPU without a
 BIOS. At a 256 MiB VRAM limit, KFD rejected the pinned RCCL code object's
 122,630,144-byte allocation with `ENOMEM`. The NET/Socket collective case
 uses the same 256 MiB BAR0 with 1 GiB of driver-managed VRAM.
+
+With QEMU 10.1.0 at `f8b2f64e2`, the `GuestRecovery` console records a
+zero guest-visible pending-bit array (PBA) while the IH write pointer advances
+and vector zero is masked. The vfio-user client's `vfio_user_pba_read()`
+forwards the read to the server while QEMU retains its local pending vector.
+The case asserts IRQ suppression and delivery and records the PBA for diagnosis.
+Reproduce with `--case GuestRecovery` using the pinned guest and q35 TCG.
 
 ## CI
 

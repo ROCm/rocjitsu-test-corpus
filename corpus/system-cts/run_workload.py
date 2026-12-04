@@ -55,12 +55,32 @@ def check_recovery(output):
     )
     if not target:
         raise RuntimeError(f"Missing recovery target in {output}/guest.log")
+    masked = re.search(
+        r"\bguest: recovery msix " + re.escape(target[1])
+        + r" wptr=(0x[0-9a-fA-F]+)->(0x[0-9a-fA-F]+) irq=(\d+),(\d+),(\d+) pba=0x[0-9a-fA-F]+$",
+        console,
+        re.MULTILINE,
+    )
+    if not masked:
+        raise RuntimeError(f"Missing masked stock-driver interrupt on {target[1]} in {output}")
+    first, last, before, held, after = (int(value, 0) for value in masked.groups())
+    if first == last or before != held or after <= held:
+        raise RuntimeError(f"Expected IRQ suppression then delivery: {masked[0]} in {output}")
+    # The IB self-test runs multiple rings. A later IRQ can hide a lost
+    # interrupt if the timer completed the first ring's fence.
+    begin = console.find(f"guest: recovery ib begin {target[1]}\n", 0, masked.start())
+    if begin < 0:
+        raise RuntimeError(f"Missing IB probe start on {target[1]} in {output}/guest.log")
+    fallback = f"amdgpu {target[1]}: Fence fallback timer expired on ring"
+    if fallback in console[begin:masked.start()]:
+        raise RuntimeError(f"Fence fallback during IB test on {target[1]} in {output}/guest.log")
     driver = "amdgpu " + re.escape(target[1]) + ": "
     hip_result = (
         r"^owner-peer-refetch: first=0x13579bdf hit=0x13579bdf fresh=0x2468ace0 "
         r"expected_old=0x13579bdf expected_new=0x2468ace0 result=PASS$"
     )
     steps = (
+        re.escape(masked[0]),
         r"^guest: recovery before$",
         hip_result,
         re.escape(target[0]),
