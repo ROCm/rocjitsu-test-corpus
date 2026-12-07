@@ -1243,7 +1243,7 @@ TEST_F(Gfx950RaceTest, global_to_lds_ubyte_race) {
 }
 
 /// Wave 0 loads `src[lane]` into LDS dword `lane` with a buffer load to LDS,
-/// then waits on vmcnt if `Wait`.
+/// then waits on vmcnt if `Wait`. M0, the LDS base of the load, is restored.
 template <bool Wait> __device__ __forceinline__ void bufferLoadToLds(const unsigned *src) {
   const uintptr_t base = reinterpret_cast<uintptr_t>(src);
   // A raw buffer resource over the tile, as buffer_load_lds_kernel builds
@@ -1255,7 +1255,9 @@ template <bool Wait> __device__ __forceinline__ void bufferLoadToLds(const unsig
   const unsigned w1 = static_cast<unsigned>(base >> 32) & 0xFFFFu;
   const unsigned w2 = kDtlTileBytes;
   const unsigned w3 = (4u) | (7u << 12) | (4u << 15);
-  asm volatile("s_mov_b32 s12, %[w0]\n"
+  unsigned saved_m0;
+  asm volatile("s_mov_b32 %[saved_m0], m0\n"
+               "s_mov_b32 s12, %[w0]\n"
                "s_mov_b32 s13, %[w1]\n"
                "s_mov_b32 s14, %[w2]\n"
                "s_mov_b32 s15, %[w3]\n"
@@ -1264,7 +1266,8 @@ template <bool Wait> __device__ __forceinline__ void bufferLoadToLds(const unsig
                ".if %c[wait]\n"
                "s_waitcnt vmcnt(0)\n"
                ".endif\n"
-               :
+               "s_mov_b32 m0, %[saved_m0]\n"
+               : [saved_m0] "=&s"(saved_m0)
                : [w0] "s"(w0), [w1] "s"(w1), [w2] "s"(w2), [w3] "s"(w3),
                  [offset] "v"((threadIdx.x % kDtlLanes) * 4), [wait] "n"(Wait)
                : "s12", "s13", "s14", "s15", "memory");
@@ -1284,7 +1287,10 @@ __device__ __forceinline__ unsigned dtlRead(unsigned slot) {
 __device__ __forceinline__ void dtlBarrier() { asm volatile("s_barrier" ::: "memory"); }
 
 // Wave 0 loads the tile with a buffer load to LDS and wave 1 reads it. Wave 1
-// may read only after wave 0's vmcnt wait and a barrier.
+// may read only after wave 0's vmcnt wait and a barrier. The load, the
+// barrier and the read are separate assembly blocks because each runs in a
+// different set of waves; the race cases rely on the compiler adding no
+// vmcnt wait between them, and fail if it does.
 template <bool Wait, bool Barrier>
 __attribute__((amdgpu_flat_work_group_size(2 * kDtlLanes, 2 * kDtlLanes))) __global__ void
 buffer_load_lds_cross_wave_kernel(const unsigned *src, unsigned *out) {
@@ -1356,18 +1362,21 @@ global_to_lds_masked_lanes_kernel(const unsigned *src, unsigned *gaps, unsigned 
   const unsigned wave = __builtin_amdgcn_readfirstlane(threadIdx.x / kDtlLanes);
   const unsigned lane = threadIdx.x % kDtlLanes;
   if (wave == 0) {
+    // One block, so M0 and EXEC hold what the load needs when it issues: the
+    // load runs with only the even lanes in EXEC.
+    constexpr uint64_t kEvenLanes = 0x5555555555555555ull;
     unsigned saved_m0;
+    uint64_t saved_exec;
     asm volatile("s_mov_b32 %[saved_m0], m0\n"
                  "s_mov_b32 m0, 0\n"
-                 : [saved_m0] "=&s"(saved_m0)
-                 :
-                 : "memory");
-    if (lane % 2 == 0)
-      asm volatile("global_load_lds_dword %[source], off" : : [source] "v"(src + lane) : "memory");
-    asm volatile("s_waitcnt vmcnt(0)\n"
+                 "s_mov_b64 %[saved_exec], exec\n"
+                 "s_mov_b64 exec, %[even]\n"
+                 "global_load_lds_dword %[source], off\n"
+                 "s_mov_b64 exec, %[saved_exec]\n"
+                 "s_waitcnt vmcnt(0)\n"
                  "s_mov_b32 m0, %[saved_m0]\n"
-                 :
-                 : [saved_m0] "s"(saved_m0)
+                 : [saved_m0] "=&s"(saved_m0), [saved_exec] "=&s"(saved_exec)
+                 : [even] "s"(kEvenLanes), [source] "v"(src + lane)
                  : "memory");
   } else if (lane % 2 == 1) {
     asm volatile("ds_write_b32 %[address], %[value]\n"
