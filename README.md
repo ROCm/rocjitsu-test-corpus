@@ -135,6 +135,11 @@ a VGPR write race. These cases distinguish same-class writeback ordering from
 result readiness. Numerical checks verify atomic side effects in every atomic
 case and final output values in the safe variants. Raced VGPR values are
 unconstrained; untouched masked lanes retain their exact-value checks.
+Select the ordering pair with
+`--case RaceTest.vmem_gfx942_atomic_global_same_vgpr` and
+`--case RaceTest.vmem_gfx942_atomic_valu_overwrite_race`, substituting gfx950 or
+gfx1151 to test those targets.
+
 The gfx942 and gfx950 programs cover loads with an LDS destination
 (`global_load_lds_dword` on both; on gfx950 also `global_load_lds_ubyte`, the
 three- and four-dword forms and `buffer_load_dword ... lds`). The reader of the
@@ -144,10 +149,6 @@ that masked lanes write nothing, that a load over a pending DS read of the
 same bytes is reported until the read is waited for or, across waves, ordered
 by a barrier, and, with `lds_waw`, that two waves loading the same bytes are
 reported.
-Select the ordering pair with
-`--case RaceTest.vmem_gfx942_atomic_global_same_vgpr` and
-`--case RaceTest.vmem_gfx942_atomic_valu_overwrite_race`, substituting gfx950 or
-gfx1151 to test those targets.
 
 The gfx1250 program covers tensor DMA (`tensor_load_to_lds`,
 `tensor_store_from_lds`). Each race case is a synchronized case with one step
