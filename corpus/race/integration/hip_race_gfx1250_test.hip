@@ -4352,12 +4352,18 @@ TEST_F(Gfx1250RaceTest, async_load_scattered_lanes_race) {
   async_load_scattered_lanes_kernel<true><<<1, 2 * kWave, 2 * kTileBytes>>>(src, gaps, data);
   RACE_HIP_CHECK(hipGetLastError());
   sync();
-  // The waves run in either order, so the race may be reported in either
-  // direction.
-  ExpectAnyRace({kAsyncLoadThenReadRaceExpectation,
-                 {.findings = FindingCount::OneOrMore,
-                  .type = "LDS",
+  // The waves run in either order, so the race is reported in one of two
+  // directions, once: by wave 1's read of the even slots when the load came
+  // first, or by wave 0's load when the read did. The read of `data` follows
+  // wave 0's wait and the barrier.
+  ExpectAnyRace({{.type = "LDS",
+                  .access = "read",
+                  .wave = 1,
+                  .producer = "global_load_async_to_lds_b32",
+                  .consumer = "ds_load_b32"},
+                 {.type = "LDS",
                   .access = "write",
+                  .wave = 0,
                   .producer = "ds_load_b32",
                   .consumer = "global_load_async_to_lds_b32"}});
 }
