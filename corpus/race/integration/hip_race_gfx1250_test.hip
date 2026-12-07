@@ -4093,6 +4093,40 @@ TEST_F(Gfx1250RaceTest, cluster_load_cross_wave_no_barrier_race) {
                  byWave(kReadThenClusterLoadRaceExpectation, 0)});
 }
 
+// Both workgroups of a cluster run the same code, and a race that both have
+// is reported once (see launchCluster()), so a symmetric race case cannot
+// tell whether each workgroup's load is tracked. Here only workgroup 1 is
+// racy: wave 0 of each workgroup loads its tile with a mask of both ranks,
+// but only workgroup 0's wave waits before the barrier. The report can only
+// come from workgroup 1, whose own request is checked in its own LDS. Wave 0
+// waits after the barrier in both workgroups, which orders nothing for wave
+// 1's read.
+__attribute__((cluster_dims(2, 1, 1), amdgpu_flat_work_group_size(2 * kWave, 2 * kWave)))
+__global__ void cluster_load_rank_one_no_asynccnt_kernel(const int *src, int *dst) {
+  __shared__ int tile[kTileElements];
+  const uint32_t tile_offset = ldsAddress(tile);
+  const int wave = waveIndex();
+  if (wave == 0) {
+    clusterLoadToLds(src, tile_offset, kClusterBothRanks);
+    if (clusterRank() == 0)
+      waitAsynccnt<0>();
+  }
+  barrier();
+  if (wave == 0)
+    waitAsynccnt<0>();
+  else
+    dst[blockIdx.x * kWave + lane()] = ldsReadAndWait(tile_offset + lane() * kElementBytes);
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_rank_one_no_asynccnt_race) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_rank_one_no_asynccnt_kernel, static_cast<const int *>(src), dst);
+  sync();
+  ExpectRace(byWave(kClusterLoadThenReadRaceExpectation, 1));
+  // Workgroup 0's half of `dst` is read after its wave's wait and the barrier.
+  ExpectValues(dst, range(0));
+}
+
 // A cluster load at an LDS barrier cell. A barrier cell is a 64-bit LDS word
 // holding a pending count and a phase (CDNA5 ISA 11.2.2, Table 70). A wave
 // arrives at it with ds_atomic_async_barrier_arrive_b64, an async operation

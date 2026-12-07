@@ -180,6 +180,7 @@
     "cluster_load_cross_wave",
     "cluster_load_cross_wave_no_asynccnt_race",
     "cluster_load_cross_wave_no_barrier_race",
+    "cluster_load_rank_one_no_asynccnt_race",
     "cluster_load_async_arrive",
     "cluster_load_async_arrive_no_asynccnt",
     "cluster_load_mask_zero_async_arrive_no_asynccnt",
