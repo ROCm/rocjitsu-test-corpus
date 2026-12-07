@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <type_traits>
 #include <vector>
 
 int main(int argc, char **argv) {
@@ -2470,7 +2471,13 @@ __global__ void cluster_barrier_exited_writer_kernel(int *out) {
     out[threadIdx.x] = ldsReadAndWait(address + kTileBytes);
 }
 
-template <bool WorkgroupAfter> void launchClusterExitedWriter(int *out) {
+/// Launch `kernel` as one cluster of two workgroups of two waves. Both
+/// workgroups run the same code in one dispatch, and the race plugin reports
+/// a race once per dispatch for the instructions involved, so a race that
+/// each workgroup has is reported once.
+/// The arguments convert to the kernel's parameter types.
+template <typename... Args>
+void launchCluster(void (*kernel)(Args...), std::type_identity_t<Args>... args) {
   hipLaunchAttribute cluster{};
   cluster.id = hipLaunchAttributeClusterDimension;
   cluster.value.clusterDim = {2, 1, 1};
@@ -2479,8 +2486,11 @@ template <bool WorkgroupAfter> void launchClusterExitedWriter(int *out) {
   config.blockDim = dim3(2 * kWave);
   config.attrs = &cluster;
   config.numAttrs = 1;
-  RACE_HIP_CHECK(
-      hipLaunchKernelEx(&config, cluster_barrier_exited_writer_kernel<WorkgroupAfter>, out));
+  RACE_HIP_CHECK(hipLaunchKernelEx(&config, kernel, args...));
+}
+
+template <bool WorkgroupAfter> void launchClusterExitedWriter(int *out) {
+  launchCluster(cluster_barrier_exited_writer_kernel<WorkgroupAfter>, out);
 }
 
 TEST_F(Gfx1250RaceTest, cluster_barrier_exited_writer_race) {
@@ -3980,7 +3990,8 @@ template <typename T> __device__ inline uint32_t ldsAddress(const T *shared) {
   return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(shared));
 }
 
-/// This workgroup's index in its cluster, as a scalar.
+/// This workgroup's index in its cluster, as a scalar. For the clusters these
+/// tests launch, one cluster of two workgroups, it equals blockIdx.x.
 __device__ inline uint32_t clusterRank() { return __builtin_amdgcn_cluster_workgroup_id_x(); }
 
 /// Copy `src[lane]` into the LDS int at `tile_offset + lane * 4` with a
@@ -4002,22 +4013,6 @@ __device__ inline void clusterLoadToLds(const int *src, uint32_t tile_offset, ui
 /// cluster waits (CDNA5 ISA 5.6.6).
 __device__ inline void clusterBarrierSignal() { asm volatile("s_barrier_signal -3" ::: "memory"); }
 __device__ inline void clusterBarrierWait() { asm volatile("s_barrier_wait -3" ::: "memory"); }
-
-/// Launch `kernel` as one cluster of two workgroups of two waves. Both
-/// workgroups run the same code in one dispatch, and the race plugin reports
-/// a race once per dispatch for the instructions involved, so a race that
-/// each workgroup has is reported once.
-template <typename... Args> void launchCluster(void (*kernel)(Args...), Args... args) {
-  hipLaunchAttribute cluster{};
-  cluster.id = hipLaunchAttributeClusterDimension;
-  cluster.value.clusterDim = {2, 1, 1};
-  hipLaunchConfig_t config{};
-  config.gridDim = dim3(2);
-  config.blockDim = dim3(2 * kWave);
-  config.attrs = &cluster;
-  config.numAttrs = 1;
-  RACE_HIP_CHECK(hipLaunchKernelEx(&config, kernel, args...));
-}
 
 /// `first` and `second`, concatenated: the two workgroups' halves of an output.
 std::vector<int> bothWorkgroups(std::vector<int> first, const std::vector<int> &second) {
@@ -4054,6 +4049,10 @@ __device__ inline void clusterLoadCrossWave(const int *src, int *dst, uint32_t t
     barrier();
   if (wave == 1)
     dst[blockIdx.x * kWave + lane()] = ldsReadAndWait(tile + lane() * kElementBytes);
+  // A wave does not end with a load in flight. This wait follows the barrier,
+  // so it orders nothing for wave 1.
+  if (wave == 0 && Mode == SyncMode::BarrierOnly)
+    waitAsynccnt<0>();
 }
 
 template <uint32_t Mask, SyncMode Mode>
@@ -4066,7 +4065,7 @@ __global__ void cluster_load_cross_wave_kernel(const int *src, int *dst) {
 TEST_F(Gfx1250RaceTest, cluster_load_cross_wave) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(cluster_load_cross_wave_kernel<kClusterBothRanks, SyncMode::WaitAndBarrier>,
-                static_cast<const int *>(src), dst);
+                src, dst);
   sync();
   ExpectNoRace();
   ExpectValues(dst, bothWorkgroups(range(0), range(0)));
@@ -4075,7 +4074,7 @@ TEST_F(Gfx1250RaceTest, cluster_load_cross_wave) {
 TEST_F(Gfx1250RaceTest, cluster_load_cross_wave_no_asynccnt_race) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(cluster_load_cross_wave_kernel<kClusterBothRanks, SyncMode::BarrierOnly>,
-                static_cast<const int *>(src), dst);
+                src, dst);
   sync();
   ExpectRace(byWave(kClusterLoadThenReadRaceExpectation, 1));
 }
@@ -4083,7 +4082,7 @@ TEST_F(Gfx1250RaceTest, cluster_load_cross_wave_no_asynccnt_race) {
 TEST_F(Gfx1250RaceTest, cluster_load_cross_wave_no_barrier_race) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(cluster_load_cross_wave_kernel<kClusterBothRanks, SyncMode::WaitOnly>,
-                static_cast<const int *>(src), dst);
+                src, dst);
   sync();
   // Without a barrier the waves run in either order, so the race is found
   // in one of two directions: by wave 1's read after the load, or by wave
@@ -4120,7 +4119,7 @@ __global__ void cluster_load_rank_one_no_asynccnt_kernel(const int *src, int *ds
 
 TEST_F(Gfx1250RaceTest, cluster_load_rank_one_no_asynccnt_race) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
-  launchCluster(cluster_load_rank_one_no_asynccnt_kernel, static_cast<const int *>(src), dst);
+  launchCluster(cluster_load_rank_one_no_asynccnt_kernel, src, dst);
   sync();
   ExpectRace(byWave(kClusterLoadThenReadRaceExpectation, 1));
   // Workgroup 0's half of `dst` is read after its wave's wait and the barrier.
@@ -4163,10 +4162,14 @@ __device__ inline void clusterCellArriveAsync(uint32_t cell_offset) {
   asm volatile("ds_atomic_async_barrier_arrive_b64 %0" ::"v"(cell_offset) : "memory");
 }
 
+/// Polls of a cell before a wave gives up on its phase. A phase that never
+/// completes then shows as wrong values or a race in the case, not as a hang.
+constexpr int kClusterCellMaxPolls = 100000;
+
 /// Poll the cell until its first phase completes, which sets the low bit of
-/// the phase, sleeping between polls.
+/// the phase, sleeping between polls, for at most kClusterCellMaxPolls polls.
 __device__ inline void clusterCellWaitFirstPhase(uint32_t cell_offset) {
-  for (;;) {
+  for (int poll = 0; poll < kClusterCellMaxPolls; ++poll) {
     int state;
     asm volatile("ds_load_b32 %0, %1\n"
                  "s_wait_dscnt 0"
@@ -4182,7 +4185,7 @@ __device__ inline void clusterCellWaitFirstPhase(uint32_t cell_offset) {
 /// What wave 0 does around its cluster load.
 enum class ClusterArrive {
   WaitThenArrive, ///< Load, s_wait_asynccnt 0, arrive.
-  ArriveNoWait,   ///< Load, arrive; the wave never waits on ASYNCcnt.
+  ArriveNoWait,   ///< Load, arrive; no s_wait_asynccnt before the arrive.
   ArriveThenLoad, ///< Arrive, load: the arrival is not ordered after the load.
 };
 
@@ -4209,6 +4212,9 @@ __global__ void cluster_load_async_arrive_kernel(const int *src, int *dst) {
       waitAsynccnt<0>();
     if constexpr (Arrive != ClusterArrive::ArriveThenLoad)
       clusterCellArriveAsync(cell_offset);
+    // A wave does not end with async operations in flight. This wait follows
+    // the arrive, so the arrival carries nothing it completes.
+    waitAsynccnt<0>();
   } else {
     clusterCellWaitFirstPhase(cell_offset);
     dst[blockIdx.x * kWave + lane()] = ldsReadAndWait(tile_offset + lane() * kElementBytes);
@@ -4219,17 +4225,18 @@ TEST_F(Gfx1250RaceTest, cluster_load_async_arrive) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(
       cluster_load_async_arrive_kernel<kClusterBothRanks, ClusterArrive::WaitThenArrive>,
-      static_cast<const int *>(src), dst);
+      src, dst);
   sync();
   ExpectNoRace();
   ExpectValues(dst, bothWorkgroups(range(0), range(0)));
 }
 
-// The producer never waits on ASYNCcnt: its arrival hands the load off.
+// The producer does not wait on ASYNCcnt before it arrives: its arrival hands
+// the load off.
 TEST_F(Gfx1250RaceTest, cluster_load_async_arrive_no_asynccnt) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(cluster_load_async_arrive_kernel<kClusterBothRanks, ClusterArrive::ArriveNoWait>,
-                static_cast<const int *>(src), dst);
+                src, dst);
   sync();
   ExpectNoRace();
   ExpectValues(dst, bothWorkgroups(range(0), range(0)));
@@ -4240,7 +4247,7 @@ TEST_F(Gfx1250RaceTest, cluster_load_async_arrive_no_asynccnt) {
 TEST_F(Gfx1250RaceTest, cluster_load_mask_zero_async_arrive_no_asynccnt) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(cluster_load_async_arrive_kernel<0, ClusterArrive::ArriveNoWait>,
-                static_cast<const int *>(src), dst);
+                src, dst);
   sync();
   ExpectNoRace();
   ExpectValues(dst, bothWorkgroups(range(0), range(0)));
@@ -4253,7 +4260,7 @@ TEST_F(Gfx1250RaceTest, cluster_load_after_async_arrive_race) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(
       cluster_load_async_arrive_kernel<kClusterBothRanks, ClusterArrive::ArriveThenLoad>,
-      static_cast<const int *>(src), dst);
+      src, dst);
   sync();
   ExpectAnyRace({byWave(kClusterLoadThenReadRaceExpectation, 1),
                  byWave(kReadThenClusterLoadRaceExpectation, 0)});
@@ -4264,7 +4271,7 @@ TEST_F(Gfx1250RaceTest, cluster_load_after_async_arrive_race) {
 TEST_F(Gfx1250RaceTest, cluster_load_mask_zero) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(cluster_load_cross_wave_kernel<0, SyncMode::WaitAndBarrier>,
-                static_cast<const int *>(src), dst);
+                src, dst);
   sync();
   ExpectNoRace();
   ExpectValues(dst, bothWorkgroups(range(0), range(0)));
@@ -4273,7 +4280,7 @@ TEST_F(Gfx1250RaceTest, cluster_load_mask_zero) {
 TEST_F(Gfx1250RaceTest, cluster_load_mask_zero_race) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(cluster_load_cross_wave_kernel<0, SyncMode::BarrierOnly>,
-                static_cast<const int *>(src), dst);
+                src, dst);
   sync();
   ExpectRace(byWave(kClusterLoadThenReadRaceExpectation, 1));
 }
@@ -4321,7 +4328,7 @@ __global__ void cluster_load_same_wave_kernel(const int *src, int *dst) {
 
 TEST_F(Gfx1250RaceTest, cluster_load_same_wave) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(4 * kWave);
-  launchCluster(cluster_load_same_wave_kernel<true>, static_cast<const int *>(src), dst);
+  launchCluster(cluster_load_same_wave_kernel<true>, src, dst);
   sync();
   ExpectNoRace();
   const auto workgroup = bothWorkgroups(range(0), range(0)); // Two waves.
@@ -4330,7 +4337,7 @@ TEST_F(Gfx1250RaceTest, cluster_load_same_wave) {
 
 TEST_F(Gfx1250RaceTest, cluster_load_same_wave_race) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(4 * kWave);
-  launchCluster(cluster_load_same_wave_kernel<false>, static_cast<const int *>(src), dst);
+  launchCluster(cluster_load_same_wave_kernel<false>, src, dst);
   sync();
   ExpectRace(kClusterLoadThenReadRaceExpectation);
 }
@@ -4361,7 +4368,7 @@ __global__ void cluster_load_cluster_barrier_kernel(const int *src, int *dst) {
 
 TEST_F(Gfx1250RaceTest, cluster_load_cluster_barrier) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
-  launchCluster(cluster_load_cluster_barrier_kernel<true>, static_cast<const int *>(src), dst);
+  launchCluster(cluster_load_cluster_barrier_kernel<true>, src, dst);
   sync();
   ExpectNoRace();
   ExpectValues(dst, bothWorkgroups(range(0), range(0)));
@@ -4369,7 +4376,7 @@ TEST_F(Gfx1250RaceTest, cluster_load_cluster_barrier) {
 
 TEST_F(Gfx1250RaceTest, cluster_load_cluster_barrier_no_asynccnt_race) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
-  launchCluster(cluster_load_cluster_barrier_kernel<false>, static_cast<const int *>(src), dst);
+  launchCluster(cluster_load_cluster_barrier_kernel<false>, src, dst);
   sync();
   ExpectRace(byWave(kClusterLoadThenReadRaceExpectation, 1));
 }
@@ -4413,7 +4420,7 @@ __global__ void cluster_load_recipients_kernel(const int *src, int *dst) {
 TEST_F(Gfx1250RaceTest, cluster_load_only_one_workgroup_requests) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(cluster_load_recipients_kernel<ClusterRequest::OnlyRank0>,
-                static_cast<const int *>(src), dst);
+                src, dst);
   sync();
   ExpectNoRace();
   ExpectValues(dst, bothWorkgroups(range(0), std::vector<int>(kWave, kUnwrittenValue)));
@@ -4425,7 +4432,7 @@ TEST_F(Gfx1250RaceTest, cluster_load_only_one_workgroup_requests) {
 TEST_F(Gfx1250RaceTest, cluster_load_peer_only_mask) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(cluster_load_recipients_kernel<ClusterRequest::PeerOnlyMask>,
-                static_cast<const int *>(src), dst);
+                src, dst);
   sync();
   ExpectNoRace();
   ExpectValues(dst, std::vector<int>(2 * kWave, kUnwrittenValue));
@@ -4444,7 +4451,7 @@ __global__ void cluster_load_two_waves_kernel(const int *src) {
 
 TEST_F(Gfx1250RaceTest, cluster_load_two_waves_waw_race) {
   auto *src = allocWithData<int>(kTileElements);
-  launchCluster(cluster_load_two_waves_kernel, static_cast<const int *>(src));
+  launchCluster(cluster_load_two_waves_kernel, src);
   sync();
   // Whichever wave runs second reports, at the one load instruction.
   ExpectRace({.type = "LDS",
