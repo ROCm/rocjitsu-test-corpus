@@ -135,6 +135,15 @@ a VGPR write race. These cases distinguish same-class writeback ordering from
 result readiness. Numerical checks verify atomic side effects in every atomic
 case and final output values in the safe variants. Raced VGPR values are
 unconstrained; untouched masked lanes retain their exact-value checks.
+The gfx942 and gfx950 programs cover loads with an LDS destination
+(`global_load_lds_dword` on both; on gfx950 also `global_load_lds_ubyte`, the
+three- and four-dword forms and `buffer_load_dword ... lds`). The reader of the
+destination needs the producer's `vmcnt` wait and, in another wave, a barrier
+after it; each race case removes one of the two. Further gfx950 cases check
+that masked lanes write nothing, that a load over a pending DS read of the
+same bytes is reported until the read is waited for or, across waves, ordered
+by a barrier, and, with `lds_waw`, that two waves loading the same bytes are
+reported.
 Select the ordering pair with
 `--case RaceTest.vmem_gfx942_atomic_global_same_vgpr` and
 `--case RaceTest.vmem_gfx942_atomic_valu_overwrite_race`, substituting gfx950 or
@@ -165,6 +174,17 @@ no wait between them, a double-buffered store loop, and compiler-generated
 copies from the async builtins. The compiler emits no `s_wait_asynccnt` for
 those builtins, not even before `__syncthreads()`, so their race cases check
 current compiler behavior and must be updated if the compiler adds the waits.
+Async loads are also checked by lane and width: a load whose lanes write
+scattered LDS addresses leaves the bytes between them alone, and the B64 and
+B128 loads write their whole element. Cluster loads
+(`cluster_load_async_to_lds_b32`) run in a cluster of two workgroups: a load
+writes only the LDS of the workgroup whose wave issues it, so each workgroup
+needs its own `s_wait_asynccnt` and, for its other wave, its own barrier or
+the cluster barrier. Cases cover a mask naming both workgroups, a mask of
+zero, a load outside a cluster, a request from only one workgroup, and a mask
+that leaves out the issuing workgroup; the last two check the values the
+simulator produces. With `lds_waw`, two waves of one workgroup that both load
+the same bytes are reported.
 The program also covers the split workgroup barrier (`s_barrier_signal`,
 `s_barrier_wait`): a barrier orders what a wave completed before its own
 signal, for waves past their own wait. Race cases move the wait for a DS
