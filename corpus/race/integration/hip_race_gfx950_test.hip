@@ -1307,7 +1307,6 @@ buffer_load_lds_cross_wave_kernel(const unsigned *src, unsigned *out) {
 }
 
 static constexpr RaceExpectation kBufferLoadLdsThenReadRace{
-    .findings = FindingCount::OneOrMore,
     .kernel = "buffer_load_lds_cross_wave_kernel",
     .type = "LDS",
     .access = "read",
@@ -1335,8 +1334,7 @@ TEST_F(Gfx950RaceTest, global_to_lds_buffer_cross_wave_no_barrier_race) {
   // Without a barrier the waves run in either order, so the race may be
   // reported in either direction.
   ExpectAnyRace({kBufferLoadLdsThenReadRace,
-                 {.findings = FindingCount::OneOrMore,
-                  .kernel = "buffer_load_lds_cross_wave_kernel",
+                 {.kernel = "buffer_load_lds_cross_wave_kernel",
                   .type = "LDS",
                   .access = "write",
                   .wave = 0,
@@ -1477,8 +1475,8 @@ TEST_F(Gfx950RaceTest, global_to_lds_two_waves_waw_race) {
   global_to_lds_two_waves_kernel<<<1, 2 * kDtlLanes, kDtlTileBytes>>>(src);
   RACE_HIP_CHECK(hipGetLastError());
   sync();
-  ExpectRace({.findings = FindingCount::OneOrMore,
-              .kernel = "global_to_lds_two_waves_kernel",
+  // Whichever wave runs second reports, at the one load instruction.
+  ExpectRace({.kernel = "global_to_lds_two_waves_kernel",
               .type = "LDS",
               .access = "write",
               .producer = "global_load_lds_dword",

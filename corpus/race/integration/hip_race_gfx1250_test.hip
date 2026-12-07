@@ -4022,8 +4022,15 @@ std::vector<int> bothWorkgroups(std::vector<int> first, const std::vector<int> &
   return first;
 }
 
+/// `expected` as one or more reports. A race between waves that no barrier
+/// orders can be found in either direction, and in a different direction in
+/// each workgroup, so the number of reports is not fixed.
+constexpr RaceExpectation inEitherOrder(RaceExpectation expected) {
+  expected.findings = FindingCount::OneOrMore;
+  return expected;
+}
+
 static constexpr RaceExpectation kClusterLoadThenReadRaceExpectation{
-    .findings = FindingCount::OneOrMore,
     .type = "LDS",
     .access = "read",
     .producer = "cluster_load_async_to_lds_b32",
@@ -4031,7 +4038,6 @@ static constexpr RaceExpectation kClusterLoadThenReadRaceExpectation{
 };
 
 static constexpr RaceExpectation kReadThenClusterLoadRaceExpectation{
-    .findings = FindingCount::OneOrMore,
     .type = "LDS",
     .access = "write",
     .producer = "ds_load_b32",
@@ -4086,7 +4092,8 @@ TEST_F(Gfx1250RaceTest, cluster_load_cross_wave_no_barrier_race) {
   sync();
   // Without a barrier the waves run in either order, so the race may be
   // reported in either direction.
-  ExpectAnyRace({kClusterLoadThenReadRaceExpectation, kReadThenClusterLoadRaceExpectation});
+  ExpectAnyRace({inEitherOrder(kClusterLoadThenReadRaceExpectation),
+                 inEitherOrder(kReadThenClusterLoadRaceExpectation)});
 }
 
 // A mask of zero is a non-multicast load that returns to the requesting
@@ -4275,8 +4282,8 @@ TEST_F(Gfx1250RaceTest, cluster_load_two_waves_waw_race) {
   auto *src = allocWithData<int>(kTileElements);
   launchCluster(cluster_load_two_waves_kernel, static_cast<const int *>(src));
   sync();
-  ExpectRace({.findings = FindingCount::OneOrMore,
-              .type = "LDS",
+  // Whichever wave runs second reports, at the one load instruction.
+  ExpectRace({.type = "LDS",
               .access = "write",
               .producer = "cluster_load_async_to_lds_b32",
               .consumer = "cluster_load_async_to_lds_b32"});
@@ -4295,8 +4302,8 @@ TEST_F(Gfx1250RaceTest, async_load_two_waves_waw_race) {
   async_load_two_waves_kernel<<<1, 2 * kWave, kTileBytes>>>(src);
   RACE_HIP_CHECK(hipGetLastError());
   sync();
-  ExpectRace({.findings = FindingCount::OneOrMore,
-              .type = "LDS",
+  // Whichever wave runs second reports, at the one load instruction.
+  ExpectRace({.type = "LDS",
               .access = "write",
               .producer = "global_load_async_to_lds_b32",
               .consumer = "global_load_async_to_lds_b32"});
@@ -4391,14 +4398,15 @@ std::vector<int> lastIntOfEachElement(int ints) {
   return values;
 }
 
-static constexpr RaceExpectation kWideAsyncLoadThenReadRaceExpectation{
-    .findings = FindingCount::OneOrMore,
-    .type = "LDS",
-    .access = "read",
-    .wave = 1,
-    .producer = "global_load_async_to_lds_b",
-    .consumer = "ds_load_b32",
-};
+/// Wave 1's read of an element that wave 0 loaded with `producer` and did not
+/// wait for.
+constexpr RaceExpectation wideAsyncLoadThenRead(const char *producer) {
+  return {.type = "LDS",
+          .access = "read",
+          .wave = 1,
+          .producer = producer,
+          .consumer = "ds_load_b32"};
+}
 
 TEST_F(Gfx1250RaceTest, async_load_b64) {
   auto *src = allocWithData<int>(2 * kTileElements), *dst = alloc<int>(kWave);
@@ -4414,7 +4422,7 @@ TEST_F(Gfx1250RaceTest, async_load_b64_race) {
   async_load_wide_kernel<2, false><<<1, 2 * kWave, 2 * kTileBytes>>>(src, dst);
   RACE_HIP_CHECK(hipGetLastError());
   sync();
-  ExpectRace(kWideAsyncLoadThenReadRaceExpectation);
+  ExpectRace(wideAsyncLoadThenRead("global_load_async_to_lds_b64"));
 }
 
 TEST_F(Gfx1250RaceTest, async_load_b128) {
@@ -4431,7 +4439,7 @@ TEST_F(Gfx1250RaceTest, async_load_b128_race) {
   async_load_wide_kernel<4, false><<<1, 2 * kWave, 4 * kTileBytes>>>(src, dst);
   RACE_HIP_CHECK(hipGetLastError());
   sync();
-  ExpectRace(kWideAsyncLoadThenReadRaceExpectation);
+  ExpectRace(wideAsyncLoadThenRead("global_load_async_to_lds_b128"));
 }
 
 } // namespace
