@@ -4172,10 +4172,11 @@ TEST_F(Gfx1250RaceTest, cluster_load_same_wave_race) {
   ExpectRace(kClusterLoadThenReadRaceExpectation);
 }
 
-// The cluster barrier operates on workgroups (CDNA5 ISA 5.6.6). Within a
-// workgroup it orders what the signalling wave completed before its signal:
-// wave 0 loads, waits, and signals the cluster barrier; wave 1 reads after
-// waiting on it. Without the wait the load is in flight at the signal.
+// The cluster barrier operates on workgroups (CDNA5 ISA 5.6.6). The detector
+// treats it as ordering, within a workgroup, what the signalling wave
+// completed before its signal: wave 0 loads, waits, and signals the cluster
+// barrier; wave 1 reads after waiting on it. Without the wait the load is in
+// flight at the signal.
 template <bool Wait>
 __attribute__((cluster_dims(2, 1, 1), amdgpu_flat_work_group_size(2 * kWave, 2 * kWave)))
 __global__ void cluster_load_cluster_barrier_kernel(const int *src, int *dst) {
