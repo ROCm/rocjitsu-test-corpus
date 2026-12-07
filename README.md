@@ -247,7 +247,9 @@ bodies from that program's compilation.
 The optional `lds_waw_tests` list enables `plugins.race.lds_waw` only for the
 named cases. The gfx950 WAW tests cover unordered writes of different values
 and identical values, plus a barrier-ordered control. The identical-value
-report is a documented false positive pending value-aware filtering.
+report is a documented false positive pending value-aware filtering. The
+direct-to-LDS WAW tests, on gfx950 and gfx1250, have two waves of a workgroup
+load into the same LDS bytes with no barrier between them.
 
 CI orchestration remains in rocm-systems. Its
 `.github/workflows/rocjitsu-corpus-tests.yml` runs this suite in the Release
