@@ -4093,6 +4093,138 @@ TEST_F(Gfx1250RaceTest, cluster_load_cross_wave_no_barrier_race) {
                  byWave(kReadThenClusterLoadRaceExpectation, 0)});
 }
 
+// A cluster load at an LDS barrier cell. A barrier cell is a 64-bit LDS word
+// holding a pending count and a phase (CDNA5 ISA 11.2.2, Table 70). A wave
+// arrives at it with ds_atomic_async_barrier_arrive_b64, an async operation
+// (5.3) that stays in order with the wave's async loads to LDS (10.8,
+// 11.2.2); when the pending count rolls under, the phase changes, and a wave
+// that polls the cell and sees the new phase proceeds. The requesting wave of
+// a multicast load can inform other waves of its completion "via barriers or
+// memory atomics initiated from the requesting wave" (10.7), and the detector
+// takes the async arrive to be in order with a cluster load as it is with a
+// global async load: the arrival orders the wave's pending cluster load for
+// the waves that read the cell, with no s_wait_asynccnt.
+
+/// The low bit of a cell's phase. The phase is bits [31:WIDTH] of the cell's
+/// low dword (CDNA5 ISA 11.2.2, Table 70); RocJITsu models WIDTH = 29, one of
+/// the widths the ISA lists, so the phase starts at bit 29. The phase is
+/// decremented each time it completes, so this bit alternates.
+constexpr int kClusterCellPhaseBit = 29;
+
+/// Initialize the cell at `cell_offset` for `arrivals` arrivals per phase, in
+/// phase zero, and wait for the store. The pending count and the initial
+/// count both hold `arrivals - 1`: the count rolls under on the last arrival
+/// (CDNA5 ISA 11.2.2, "the pending_count is initialized to COUNT-1").
+__device__ inline void clusterCellInit(uint32_t cell_offset, uint32_t arrivals) {
+  const uint64_t state = (static_cast<uint64_t>(arrivals - 1) << 32) | (arrivals - 1);
+  asm volatile("ds_store_b64 %0, %1\n"
+               "s_wait_dscnt 0" ::"v"(cell_offset),
+               "v"(state)
+               : "memory");
+}
+
+/// Arrive at the cell in order with this wave's async loads, without waiting.
+/// Every active lane arrives once.
+__device__ inline void clusterCellArriveAsync(uint32_t cell_offset) {
+  asm volatile("ds_atomic_async_barrier_arrive_b64 %0" ::"v"(cell_offset) : "memory");
+}
+
+/// Poll the cell until its first phase completes, which sets the low bit of
+/// the phase, sleeping between polls.
+__device__ inline void clusterCellWaitFirstPhase(uint32_t cell_offset) {
+  for (;;) {
+    int state;
+    asm volatile("ds_load_b32 %0, %1\n"
+                 "s_wait_dscnt 0"
+                 : "=v"(state)
+                 : "v"(cell_offset)
+                 : "memory");
+    if (((__builtin_amdgcn_readfirstlane(state) >> kClusterCellPhaseBit) & 1) == 1)
+      return;
+    asm volatile("s_sleep 1" ::: "memory");
+  }
+}
+
+/// What wave 0 does around its cluster load.
+enum class ClusterArrive {
+  WaitThenArrive, ///< Load, s_wait_asynccnt 0, arrive.
+  ArriveNoWait,   ///< Load, arrive; the wave never waits on ASYNCcnt.
+  ArriveThenLoad, ///< Arrive, load: the arrival is not ordered after the load.
+};
+
+// In each workgroup, wave 0 initializes a cell for one arrival from each of
+// its lanes, and a barrier orders that for wave 1. Wave 0 then loads the tile
+// with a cluster load and arrives at the cell; wave 1 polls the cell and
+// reads the tile into its workgroup's half of `dst` once it sees the phase.
+template <uint32_t Mask, ClusterArrive Arrive>
+__attribute__((cluster_dims(2, 1, 1), amdgpu_flat_work_group_size(2 * kWave, 2 * kWave)))
+__global__ void cluster_load_async_arrive_kernel(const int *src, int *dst) {
+  __shared__ int tile[kTileElements];
+  __shared__ uint64_t cell;
+  const uint32_t tile_offset = ldsAddress(tile);
+  const uint32_t cell_offset = ldsAddress(&cell);
+  const int wave = waveIndex();
+  if (wave == 0)
+    clusterCellInit(cell_offset, kWave);
+  barrier();
+  if (wave == 0) {
+    if constexpr (Arrive == ClusterArrive::ArriveThenLoad)
+      clusterCellArriveAsync(cell_offset);
+    clusterLoadToLds(src, tile_offset, Mask);
+    if constexpr (Arrive == ClusterArrive::WaitThenArrive)
+      waitAsynccnt<0>();
+    if constexpr (Arrive != ClusterArrive::ArriveThenLoad)
+      clusterCellArriveAsync(cell_offset);
+  } else {
+    clusterCellWaitFirstPhase(cell_offset);
+    dst[blockIdx.x * kWave + lane()] = ldsReadAndWait(tile_offset + lane() * kElementBytes);
+  }
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_async_arrive) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(
+      cluster_load_async_arrive_kernel<kClusterBothRanks, ClusterArrive::WaitThenArrive>,
+      static_cast<const int *>(src), dst);
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, bothWorkgroups(range(0), range(0)));
+}
+
+// The producer never waits on ASYNCcnt: its arrival hands the load off.
+TEST_F(Gfx1250RaceTest, cluster_load_async_arrive_no_asynccnt) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_async_arrive_kernel<kClusterBothRanks, ClusterArrive::ArriveNoWait>,
+                static_cast<const int *>(src), dst);
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, bothWorkgroups(range(0), range(0)));
+}
+
+// A mask of zero is a global async load (CDNA5 ISA 10.7), handed off the same
+// way.
+TEST_F(Gfx1250RaceTest, cluster_load_mask_zero_async_arrive_no_asynccnt) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_async_arrive_kernel<0, ClusterArrive::ArriveNoWait>,
+                static_cast<const int *>(src), dst);
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, bothWorkgroups(range(0), range(0)));
+}
+
+// The load is issued after the arrival, which therefore does not order it.
+// Wave 1 may read before or after the load issues, so the race is found in
+// one of two directions, once for the dispatch (see launchCluster()).
+TEST_F(Gfx1250RaceTest, cluster_load_after_async_arrive_race) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(
+      cluster_load_async_arrive_kernel<kClusterBothRanks, ClusterArrive::ArriveThenLoad>,
+      static_cast<const int *>(src), dst);
+  sync();
+  ExpectAnyRace({byWave(kClusterLoadThenReadRaceExpectation, 1),
+                 byWave(kReadThenClusterLoadRaceExpectation, 0)});
+}
+
 // A mask of zero is a non-multicast load that returns to the requesting
 // workgroup (CDNA5 ISA 10.7): an ordinary async load.
 TEST_F(Gfx1250RaceTest, cluster_load_mask_zero) {

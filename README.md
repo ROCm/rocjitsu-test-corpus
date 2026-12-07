@@ -183,7 +183,11 @@ needs its own `s_wait_asynccnt` and, for its other wave, its own barrier or
 the cluster barrier. Cases cover a mask naming both workgroups, a mask of
 zero, a load outside a cluster, a request from only one workgroup, and a mask
 that leaves out the issuing workgroup; the last two check the values the
-simulator produces. With `lds_waw`, two waves of one workgroup that both load
+simulator produces. A cluster load is also handed off through an LDS barrier
+cell: a producer that issues `ds_atomic_async_barrier_arrive_b64` after its
+load needs no `s_wait_asynccnt` for a consumer that polls the cell, with a
+multicast mask or a mask of zero, while a load issued after the arrive is
+reported. With `lds_waw`, two waves of one workgroup that both load
 the same bytes are reported.
 The program also covers the split workgroup barrier (`s_barrier_signal`,
 `s_barrier_wait`): a barrier orders what a wave completed before its own
