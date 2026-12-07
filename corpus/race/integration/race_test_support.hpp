@@ -122,6 +122,38 @@ __global__ void wide_scalar_lgkmcnt_capacity_kernel(const uint64_t *scalar_src, 
   dst[tid] = result;
 }
 
+/// Which direct-to-LDS load global_to_lds_same_wave_kernel issues.
+enum class LdsLoad { Dword, Ubyte };
+
+/// One wave64 wave: each lane loads the element at `src[lane]` straight into
+/// its own LDS dword and reads that dword back. `Wait` selects whether the
+/// wave waits on vmcnt, the counter the load completes on, before the read.
+/// Load, wait and read share one assembly block so the compiler cannot add a
+/// wait to the missing-wait case. The launch must reserve 64 dwords of LDS.
+template <LdsLoad Load, bool Wait>
+__global__ void global_to_lds_same_wave_kernel(const unsigned *src, unsigned *out) {
+  const unsigned tid = threadIdx.x;
+  unsigned value, saved_m0;
+  asm volatile("s_mov_b32 %[saved_m0], m0\n"
+               "s_mov_b32 m0, 0\n"
+               ".if %c[ubyte]\n"
+               "global_load_lds_ubyte %[source], off\n"
+               ".else\n"
+               "global_load_lds_dword %[source], off\n"
+               ".endif\n"
+               ".if %c[wait]\n"
+               "s_waitcnt vmcnt(0)\n"
+               ".endif\n"
+               "ds_read_b32 %[value], %[lds_address]\n"
+               "s_waitcnt vmcnt(0) lgkmcnt(0)\n"
+               "s_mov_b32 m0, %[saved_m0]\n"
+               : [value] "=&v"(value), [saved_m0] "=&s"(saved_m0)
+               : [source] "v"(src + tid), [lds_address] "v"(tid * 4),
+                 [ubyte] "n"(Load == LdsLoad::Ubyte), [wait] "n"(Wait)
+               : "memory");
+  out[tid] = value;
+}
+
 class RaceTestBase : public ::testing::Test {
 protected:
   template <typename T> T *alloc(int count) {

@@ -27,7 +27,9 @@
 #include <vector>
 
 using rocjitsu::test::FindingCount;
+using rocjitsu::test::LdsLoad;
 using rocjitsu::test::RaceExpectation;
+using rocjitsu::test::global_to_lds_same_wave_kernel;
 using rocjitsu::test::lgkmcnt_capacity_kernel;
 using rocjitsu::test::mixed_lgkmcnt_capacity_kernel;
 using rocjitsu::test::vmcnt_capacity_kernel;
@@ -1151,6 +1153,325 @@ TEST_F(Gfx950RaceTest, global_to_lds_dwordx4_cross_wave) {
 TEST_F(Gfx950RaceTest, global_to_lds_dwordx4_cross_wave_race) {
   ASSERT_NO_FATAL_FAILURE((check_wide_global_to_lds<4, true, false>()));
   ExpectRace(kGlobalToLdsDwordx4Race);
+}
+
+// --- Direct-to-LDS loads: element widths, lanes and ordering ---
+//
+// A load with an LDS destination writes one dword per active lane, at
+// M0 + 4 * lane of the workgroup's LDS, and completes on vmcnt. The byte load
+// writes its zero-extended value as a whole dword. The reader of those bytes
+// needs the producer's vmcnt wait and, in another wave, a barrier after it.
+
+constexpr int kDtlLanes = 64; // gfx950 runs wave64.
+constexpr unsigned kDtlTileBytes = kDtlLanes * sizeof(unsigned);
+constexpr unsigned kDtlUnwritten = 0xdeadbeefu;
+
+/// A source whose elements differ in every byte from their neighbours' low
+/// byte, so a byte load and a dword load return different values.
+std::vector<unsigned> dtlSource() {
+  std::vector<unsigned> values(kDtlLanes);
+  for (int index = 0; index < kDtlLanes; ++index)
+    values[index] = 0xabcdef00u | static_cast<unsigned>(index + 100);
+  return values;
+}
+
+/// `values`, each reduced to its low byte: what a byte load returns.
+std::vector<unsigned> lowBytes(std::vector<unsigned> values) {
+  for (unsigned &value : values)
+    value &= 0xffu;
+  return values;
+}
+
+/// Copy `host` into the device allocation `device`.
+void upload(unsigned *device, const std::vector<unsigned> &host) {
+  RACE_HIP_CHECK(
+      hipMemcpy(device, host.data(), host.size() * sizeof(unsigned), hipMemcpyHostToDevice));
+}
+
+static constexpr RaceExpectation kGlobalToLdsDwordRace{
+    .kernel = "global_to_lds_same_wave_kernel",
+    .type = "LDS",
+    .access = "read",
+    .producer = "global_load_lds_dword",
+    .consumer = "ds_read_b32",
+};
+
+static constexpr RaceExpectation kGlobalToLdsUbyteRace{
+    .kernel = "global_to_lds_same_wave_kernel",
+    .type = "LDS",
+    .access = "read",
+    .producer = "global_load_lds_ubyte",
+    .consumer = "ds_read_b32",
+};
+
+TEST_F(Gfx950RaceTest, global_to_lds_dword) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  global_to_lds_same_wave_kernel<LdsLoad::Dword, true><<<1, kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+  ExpectValues(out, dtlSource());
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_dword_race) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  global_to_lds_same_wave_kernel<LdsLoad::Dword, false><<<1, kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace(kGlobalToLdsDwordRace);
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_ubyte) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  global_to_lds_same_wave_kernel<LdsLoad::Ubyte, true><<<1, kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+  ExpectValues(out, lowBytes(dtlSource()));
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_ubyte_race) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  global_to_lds_same_wave_kernel<LdsLoad::Ubyte, false><<<1, kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace(kGlobalToLdsUbyteRace);
+}
+
+/// Wave 0 loads `src[lane]` into LDS dword `lane` with a buffer load to LDS,
+/// then waits on vmcnt if `Wait`.
+template <bool Wait> __device__ __forceinline__ void bufferLoadToLds(const unsigned *src) {
+  const uintptr_t base = reinterpret_cast<uintptr_t>(src);
+  // A raw buffer descriptor over the tile: base address, then stride 4 and
+  // the tile's size in bytes, then the same format word buffer_load_lds_kernel
+  // uses.
+  const unsigned w0 = static_cast<unsigned>(base);
+  const unsigned w1 = static_cast<unsigned>(base >> 32) & 0xFFFFu;
+  const unsigned w2 = kDtlTileBytes;
+  const unsigned w3 = (4u) | (7u << 12) | (4u << 15);
+  asm volatile("s_mov_b32 s12, %[w0]\n"
+               "s_mov_b32 s13, %[w1]\n"
+               "s_mov_b32 s14, %[w2]\n"
+               "s_mov_b32 s15, %[w3]\n"
+               "s_mov_b32 m0, 0\n"
+               "buffer_load_dword %[offset], s[12:15], 0 offen lds\n"
+               ".if %c[wait]\n"
+               "s_waitcnt vmcnt(0)\n"
+               ".endif\n"
+               :
+               : [w0] "s"(w0), [w1] "s"(w1), [w2] "s"(w2), [w3] "s"(w3),
+                 [offset] "v"((threadIdx.x % kDtlLanes) * 4), [wait] "n"(Wait)
+               : "s12", "s13", "s14", "s15", "memory");
+}
+
+/// Read LDS dword `slot` and wait for it.
+__device__ __forceinline__ unsigned dtlRead(unsigned slot) {
+  unsigned value;
+  asm volatile("ds_read_b32 %[value], %[address]\n"
+               "s_waitcnt lgkmcnt(0)\n"
+               : [value] "=&v"(value)
+               : [address] "v"(slot * 4)
+               : "memory");
+  return value;
+}
+
+__device__ __forceinline__ void dtlBarrier() { asm volatile("s_barrier" ::: "memory"); }
+
+// Wave 0 loads the tile with a buffer load to LDS and wave 1 reads it. Wave 1
+// may read only after wave 0's vmcnt wait and a barrier.
+template <bool Wait, bool Barrier>
+__attribute__((amdgpu_flat_work_group_size(2 * kDtlLanes, 2 * kDtlLanes))) __global__ void
+buffer_load_lds_cross_wave_kernel(const unsigned *src, unsigned *out) {
+  const unsigned wave = __builtin_amdgcn_readfirstlane(threadIdx.x / kDtlLanes);
+  const unsigned lane = threadIdx.x % kDtlLanes;
+  if (wave == 0)
+    bufferLoadToLds<Wait>(src);
+  if constexpr (Barrier)
+    dtlBarrier();
+  if (wave == 1)
+    out[lane] = dtlRead(lane);
+  // Wave 0 leaves with nothing in flight in every variant.
+  asm volatile("s_waitcnt vmcnt(0)" ::: "memory");
+}
+
+static constexpr RaceExpectation kBufferLoadLdsThenReadRace{
+    .findings = FindingCount::OneOrMore,
+    .kernel = "buffer_load_lds_cross_wave_kernel",
+    .type = "LDS",
+    .access = "read",
+    .wave = 1,
+    .producer = "buffer_load_dword",
+    .consumer = "ds_read_b32",
+};
+
+TEST_F(Gfx950RaceTest, global_to_lds_buffer_cross_wave) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  buffer_load_lds_cross_wave_kernel<true, true><<<1, 2 * kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+  ExpectValues(out, dtlSource());
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_buffer_cross_wave_no_barrier_race) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  buffer_load_lds_cross_wave_kernel<true, false><<<1, 2 * kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  // Without a barrier the waves run in either order, so the race may be
+  // reported in either direction.
+  ExpectAnyRace({kBufferLoadLdsThenReadRace,
+                 {.findings = FindingCount::OneOrMore,
+                  .kernel = "buffer_load_lds_cross_wave_kernel",
+                  .type = "LDS",
+                  .access = "write",
+                  .wave = 0,
+                  .producer = "ds_read_b32",
+                  .consumer = "buffer_load_dword"}});
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_buffer_cross_wave_no_vmcnt_race) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  buffer_load_lds_cross_wave_kernel<false, true><<<1, 2 * kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace(kBufferLoadLdsThenReadRace);
+}
+
+// Only the even lanes of wave 0 execute the load, so only the even dwords of
+// the tile are written. Meanwhile, with no barrier, the odd lanes of wave 1
+// store to and read back their own odd dwords: those are not the load's
+// bytes. After wave 0's wait and a barrier, wave 1 reads the even dwords.
+__attribute__((amdgpu_flat_work_group_size(2 * kDtlLanes, 2 * kDtlLanes))) __global__ void
+global_to_lds_masked_lanes_kernel(const unsigned *src, unsigned *gaps, unsigned *data) {
+  const unsigned wave = __builtin_amdgcn_readfirstlane(threadIdx.x / kDtlLanes);
+  const unsigned lane = threadIdx.x % kDtlLanes;
+  if (wave == 0) {
+    unsigned saved_m0;
+    asm volatile("s_mov_b32 %[saved_m0], m0\n"
+                 "s_mov_b32 m0, 0\n"
+                 : [saved_m0] "=&s"(saved_m0)
+                 :
+                 : "memory");
+    if (lane % 2 == 0)
+      asm volatile("global_load_lds_dword %[source], off" : : [source] "v"(src + lane) : "memory");
+    asm volatile("s_waitcnt vmcnt(0)\n"
+                 "s_mov_b32 m0, %[saved_m0]\n"
+                 :
+                 : [saved_m0] "s"(saved_m0)
+                 : "memory");
+  } else if (lane % 2 == 1) {
+    asm volatile("ds_write_b32 %[address], %[value]\n"
+                 "s_waitcnt lgkmcnt(0)\n"
+                 :
+                 : [address] "v"(lane * 4), [value] "v"(kDtlUnwritten)
+                 : "memory");
+    gaps[lane] = dtlRead(lane);
+  }
+  dtlBarrier();
+  if (wave == 1)
+    data[lane] = dtlRead(lane & ~1u);
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_masked_lanes) {
+  auto *src = alloc<unsigned>(kDtlLanes);
+  auto *gaps = allocFilled<unsigned>(kDtlLanes, 0), *data = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  global_to_lds_masked_lanes_kernel<<<1, 2 * kDtlLanes, kDtlTileBytes>>>(src, gaps, data);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+  const std::vector<unsigned> source = dtlSource();
+  std::vector<unsigned> expected_gaps(kDtlLanes), expected_data(kDtlLanes);
+  for (int lane = 0; lane < kDtlLanes; ++lane) {
+    expected_gaps[lane] = lane % 2 == 1 ? kDtlUnwritten : 0; // Even lanes store nothing.
+    expected_data[lane] = source[lane & ~1];
+  }
+  ExpectValues(gaps, expected_gaps);
+  ExpectValues(data, expected_data);
+}
+
+// A wave reads an LDS dword and then loads over it. The read completes on
+// lgkmcnt and the load on vmcnt, so nothing orders the load after the read
+// until the wave waits on lgkmcnt.
+template <bool WaitForRead>
+__global__ void global_to_lds_over_read_kernel(const unsigned *src, unsigned *out) {
+  const unsigned tid = threadIdx.x;
+  unsigned value, saved_m0;
+  asm volatile("s_mov_b32 %[saved_m0], m0\n"
+               "s_mov_b32 m0, 0\n"
+               "ds_read_b32 %[value], %[lds_address]\n"
+               ".if %c[wait]\n"
+               "s_waitcnt lgkmcnt(0)\n"
+               ".endif\n"
+               "global_load_lds_dword %[source], off\n"
+               "s_waitcnt vmcnt(0) lgkmcnt(0)\n"
+               "s_mov_b32 m0, %[saved_m0]\n"
+               : [value] "=&v"(value), [saved_m0] "=&s"(saved_m0)
+               : [source] "v"(src + tid), [lds_address] "v"(tid * 4), [wait] "n"(WaitForRead)
+               : "memory");
+  out[tid] = value;
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_after_read_wait) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  global_to_lds_over_read_kernel<true><<<1, kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_over_pending_read_race) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  global_to_lds_over_read_kernel<false><<<1, kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace({.kernel = "global_to_lds_over_read_kernel",
+              .type = "LDS",
+              .access = "write",
+              .producer = "ds_read_b32",
+              .consumer = "global_load_lds_dword"});
+}
+
+// Both waves load into the same LDS dwords. Each waits for its own load, but
+// no barrier orders one wave's load against the other's: an LDS write/write
+// conflict, reported when LDS WAW checking is on.
+__attribute__((amdgpu_flat_work_group_size(2 * kDtlLanes, 2 * kDtlLanes))) __global__ void
+global_to_lds_two_waves_kernel(const unsigned *src) {
+  const unsigned lane = threadIdx.x % kDtlLanes;
+  unsigned saved_m0;
+  asm volatile("s_mov_b32 %[saved_m0], m0\n"
+               "s_mov_b32 m0, 0\n"
+               "global_load_lds_dword %[source], off\n"
+               "s_waitcnt vmcnt(0)\n"
+               "s_mov_b32 m0, %[saved_m0]\n"
+               "s_barrier\n"
+               : [saved_m0] "=&s"(saved_m0)
+               : [source] "v"(src + lane)
+               : "memory");
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_two_waves_waw_race) {
+  auto *src = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  global_to_lds_two_waves_kernel<<<1, 2 * kDtlLanes, kDtlTileBytes>>>(src);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace({.findings = FindingCount::OneOrMore,
+              .kernel = "global_to_lds_two_waves_kernel",
+              .type = "LDS",
+              .access = "write",
+              .producer = "global_load_lds_dword",
+              .consumer = "global_load_lds_dword"});
 }
 
 // --- Partial vmcnt ---

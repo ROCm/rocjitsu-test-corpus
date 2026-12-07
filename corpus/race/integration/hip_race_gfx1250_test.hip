@@ -3958,4 +3958,481 @@ TEST_F(Gfx1250RaceTest, split_barrier_pingpong_wait_after_signal_race) {
         << record.reg;
 }
 
+// --- Cluster loads to LDS (cluster_load_async_to_lds_*) and the lanes of an
+// --- async load ---
+//
+// A multicast load returns data only to the waves that requested it, each into
+// its own workgroup's LDS (CDNA5 ISA 10.7): "Each workgroup identified by the
+// mask in the cluster is expected to make the same memory request (one wave
+// per workgroup) ... data is returned to the waves which made requests." So a
+// cluster load is an LDS write in the workgroup that issues it, on ASYNCcnt,
+// and needs the same wait and barrier as an async load. A workgroup that does
+// not request receives nothing.
+
+/// Multicast masks for a cluster of two workgroups: M0[n] selects workgroup n
+/// of the cluster (CDNA5 ISA 10.7).
+constexpr uint32_t kClusterRank0 = 0b01;
+constexpr uint32_t kClusterRank1 = 0b10;
+constexpr uint32_t kClusterBothRanks = kClusterRank0 | kClusterRank1;
+
+/// The LDS address of a __shared__ array.
+template <typename T> __device__ inline uint32_t ldsAddress(const T *shared) {
+  return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(shared));
+}
+
+/// This workgroup's index in its cluster, as a scalar.
+__device__ inline uint32_t clusterRank() { return __builtin_amdgcn_cluster_workgroup_id_x(); }
+
+/// Copy `src[lane]` into the LDS int at `tile_offset + lane * 4` with a
+/// cluster load whose multicast mask is `mask`, without waiting; wait with
+/// waitAsynccnt(). The mask travels in M0, which is restored afterwards.
+__device__ inline void clusterLoadToLds(const int *src, uint32_t tile_offset, uint32_t mask) {
+  uint32_t saved_m0;
+  asm volatile("s_mov_b32 %[saved], m0\n"
+               "s_mov_b32 m0, %[mask]\n"
+               "cluster_load_async_to_lds_b32 %[lds], %[offset], %[base]\n"
+               "s_mov_b32 m0, %[saved]"
+               : [saved] "=&s"(saved_m0)
+               : [mask] "s"(mask), [lds] "v"(tile_offset + lane() * kElementBytes),
+                 [offset] "v"(lane() * kElementBytes), [base] "s"(src)
+               : "memory");
+}
+
+/// The cluster barrier: one wave per workgroup signals, and every wave of the
+/// cluster waits (CDNA5 ISA 5.6.6).
+__device__ inline void clusterBarrierSignal() { asm volatile("s_barrier_signal -3" ::: "memory"); }
+__device__ inline void clusterBarrierWait() { asm volatile("s_barrier_wait -3" ::: "memory"); }
+
+/// Launch `kernel` as one cluster of two workgroups of two waves.
+template <typename... Args> void launchCluster(void (*kernel)(Args...), Args... args) {
+  hipLaunchAttribute cluster{};
+  cluster.id = hipLaunchAttributeClusterDimension;
+  cluster.value.clusterDim = {2, 1, 1};
+  hipLaunchConfig_t config{};
+  config.gridDim = dim3(2);
+  config.blockDim = dim3(2 * kWave);
+  config.attrs = &cluster;
+  config.numAttrs = 1;
+  RACE_HIP_CHECK(hipLaunchKernelEx(&config, kernel, args...));
+}
+
+/// `first` and `second`, concatenated: the two workgroups' halves of an output.
+std::vector<int> bothWorkgroups(std::vector<int> first, const std::vector<int> &second) {
+  first.insert(first.end(), second.begin(), second.end());
+  return first;
+}
+
+static constexpr RaceExpectation kClusterLoadThenReadRaceExpectation{
+    .findings = FindingCount::OneOrMore,
+    .type = "LDS",
+    .access = "read",
+    .producer = "cluster_load_async_to_lds_b32",
+    .consumer = "ds_load_b32",
+};
+
+static constexpr RaceExpectation kReadThenClusterLoadRaceExpectation{
+    .findings = FindingCount::OneOrMore,
+    .type = "LDS",
+    .access = "write",
+    .producer = "ds_load_b32",
+    .consumer = "cluster_load_async_to_lds_b32",
+};
+
+/// In each workgroup, wave 0 loads a tile with a cluster load and wave 1 reads
+/// it into its workgroup's half of `dst`. Wave 1 may read only after wave 0
+/// waits and the workgroup passes a barrier.
+template <uint32_t Mask, SyncMode Mode>
+__device__ inline void clusterLoadCrossWave(const int *src, int *dst, uint32_t tile) {
+  const int wave = waveIndex();
+  if (wave == 0) {
+    clusterLoadToLds(src, tile, Mask);
+    if (Mode != SyncMode::BarrierOnly)
+      waitAsynccnt<0>();
+  }
+  if (Mode != SyncMode::WaitOnly)
+    barrier();
+  if (wave == 1)
+    dst[blockIdx.x * kWave + lane()] = ldsReadAndWait(tile + lane() * kElementBytes);
+}
+
+template <uint32_t Mask, SyncMode Mode>
+__attribute__((cluster_dims(2, 1, 1), amdgpu_flat_work_group_size(2 * kWave, 2 * kWave)))
+__global__ void cluster_load_cross_wave_kernel(const int *src, int *dst) {
+  __shared__ int tile[kTileElements];
+  clusterLoadCrossWave<Mask, Mode>(src, dst, ldsAddress(tile));
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_cross_wave) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_cross_wave_kernel<kClusterBothRanks, SyncMode::WaitAndBarrier>,
+                static_cast<const int *>(src), dst);
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, bothWorkgroups(range(0), range(0)));
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_cross_wave_no_asynccnt_race) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_cross_wave_kernel<kClusterBothRanks, SyncMode::BarrierOnly>,
+                static_cast<const int *>(src), dst);
+  sync();
+  ExpectRace(byWave(kClusterLoadThenReadRaceExpectation, 1));
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_cross_wave_no_barrier_race) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_cross_wave_kernel<kClusterBothRanks, SyncMode::WaitOnly>,
+                static_cast<const int *>(src), dst);
+  sync();
+  // Without a barrier the waves run in either order, so the race may be
+  // reported in either direction.
+  ExpectAnyRace({kClusterLoadThenReadRaceExpectation, kReadThenClusterLoadRaceExpectation});
+}
+
+// A mask of zero is a non-multicast load that returns to the requesting
+// workgroup (CDNA5 ISA 10.7): an ordinary async load.
+TEST_F(Gfx1250RaceTest, cluster_load_mask_zero) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_cross_wave_kernel<0, SyncMode::WaitAndBarrier>,
+                static_cast<const int *>(src), dst);
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, bothWorkgroups(range(0), range(0)));
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_mask_zero_race) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_cross_wave_kernel<0, SyncMode::BarrierOnly>,
+                static_cast<const int *>(src), dst);
+  sync();
+  ExpectRace(byWave(kClusterLoadThenReadRaceExpectation, 1));
+}
+
+// Outside a cluster the load is downgraded to a global load (CDNA5 ISA 10.7)
+// and writes its own workgroup's LDS whatever the mask says. The mask here
+// names only workgroup 1; both workgroups still receive their own data.
+template <SyncMode Mode>
+__global__ __attribute__((amdgpu_flat_work_group_size(2 * kWave, 2 * kWave))) void
+cluster_load_outside_a_cluster_kernel(const int *src, int *dst) {
+  __shared__ int tile[kTileElements];
+  clusterLoadCrossWave<kClusterRank1, Mode>(src, dst, ldsAddress(tile));
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_outside_a_cluster) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  cluster_load_outside_a_cluster_kernel<SyncMode::WaitAndBarrier><<<2, 2 * kWave>>>(src, dst);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, bothWorkgroups(range(0), range(0)));
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_outside_a_cluster_race) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  cluster_load_outside_a_cluster_kernel<SyncMode::BarrierOnly><<<2, 2 * kWave>>>(src, dst);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace(byWave(kClusterLoadThenReadRaceExpectation, 1));
+}
+
+// Each wave loads its own tile and reads it back. The requesting wave itself
+// needs s_wait_asynccnt before it reads the destination.
+template <bool Wait>
+__attribute__((cluster_dims(2, 1, 1), amdgpu_flat_work_group_size(2 * kWave, 2 * kWave)))
+__global__ void cluster_load_same_wave_kernel(const int *src, int *dst) {
+  __shared__ int tiles[2 * kTileElements];
+  const uint32_t tile = ldsAddress(tiles) + waveIndex() * kTileBytes;
+  clusterLoadToLds(src, tile, kClusterBothRanks);
+  if constexpr (Wait)
+    waitAsynccnt<0>();
+  dst[blockIdx.x * 2 * kWave + threadIdx.x] = ldsReadAndWait(tile + lane() * kElementBytes);
+  waitAsynccnt<0>();
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_same_wave) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(4 * kWave);
+  launchCluster(cluster_load_same_wave_kernel<true>, static_cast<const int *>(src), dst);
+  sync();
+  ExpectNoRace();
+  const auto workgroup = bothWorkgroups(range(0), range(0)); // Two waves.
+  ExpectValues(dst, bothWorkgroups(workgroup, workgroup));
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_same_wave_race) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(4 * kWave);
+  launchCluster(cluster_load_same_wave_kernel<false>, static_cast<const int *>(src), dst);
+  sync();
+  ExpectRace(kClusterLoadThenReadRaceExpectation);
+}
+
+// The cluster barrier operates on workgroups (CDNA5 ISA 5.6.6). Within a
+// workgroup it orders what the signalling wave completed before its signal:
+// wave 0 loads, waits, and signals the cluster barrier; wave 1 reads after
+// waiting on it. Without the wait the load is in flight at the signal.
+template <bool Wait>
+__attribute__((cluster_dims(2, 1, 1), amdgpu_flat_work_group_size(2 * kWave, 2 * kWave)))
+__global__ void cluster_load_cluster_barrier_kernel(const int *src, int *dst) {
+  __shared__ int tile[kTileElements];
+  const uint32_t base = ldsAddress(tile);
+  const int wave = waveIndex();
+  barrier();
+  if (wave == 0) {
+    clusterLoadToLds(src, base, kClusterBothRanks);
+    if constexpr (Wait)
+      waitAsynccnt<0>();
+    clusterBarrierSignal();
+  }
+  clusterBarrierWait();
+  if (wave == 1)
+    dst[blockIdx.x * kWave + lane()] = ldsReadAndWait(base + lane() * kElementBytes);
+  waitAsynccnt<0>();
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_cluster_barrier) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_cluster_barrier_kernel<true>, static_cast<const int *>(src), dst);
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, bothWorkgroups(range(0), range(0)));
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_cluster_barrier_no_asynccnt_race) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_cluster_barrier_kernel<false>, static_cast<const int *>(src), dst);
+  sync();
+  ExpectRace(byWave(kClusterLoadThenReadRaceExpectation, 1));
+}
+
+/// Which workgroups' wave 0 issues the load, and with which mask.
+enum class ClusterRequest {
+  /// Only workgroup 0 requests, with a mask naming both workgroups.
+  OnlyRank0,
+  /// Both request, each with a mask naming only the other workgroup.
+  PeerOnlyMask,
+};
+
+// Wave 1 of each workgroup fills the tile with kUnwrittenValue. After a
+// barrier, wave 0 issues the load and waits; after a second barrier wave 1
+// reads the tile into its workgroup's half of `dst`.
+template <ClusterRequest Request>
+__attribute__((cluster_dims(2, 1, 1), amdgpu_flat_work_group_size(2 * kWave, 2 * kWave)))
+__global__ void cluster_load_recipients_kernel(const int *src, int *dst) {
+  __shared__ int tile[kTileElements];
+  const uint32_t base = ldsAddress(tile);
+  const int wave = waveIndex();
+  const uint32_t rank = clusterRank();
+  if (wave == 1)
+    ldsFillAndWait(base, kUnwrittenValue);
+  barrier();
+  if (wave == 0) {
+    if constexpr (Request == ClusterRequest::OnlyRank0) {
+      if (rank == 0)
+        clusterLoadToLds(src, base, kClusterBothRanks);
+    } else {
+      clusterLoadToLds(src, base, rank == 0 ? kClusterRank1 : kClusterRank0);
+    }
+    waitAsynccnt<0>();
+  }
+  barrier();
+  if (wave == 1)
+    dst[rank * kWave + lane()] = ldsReadAndWait(base + lane() * kElementBytes);
+}
+
+// Data returns to the waves that requested it (CDNA5 ISA 10.7). Workgroup 1 is
+// named by the mask but makes no request, so its LDS is untouched and nothing
+// in it races.
+TEST_F(Gfx1250RaceTest, cluster_load_only_one_workgroup_requests) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_recipients_kernel<ClusterRequest::OnlyRank0>,
+                static_cast<const int *>(src), dst);
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, bothWorkgroups(range(0), std::vector<int>(kWave, kUnwrittenValue)));
+}
+
+// M0[n] = 0 means workgroup n does not receive the data (CDNA5 ISA 10.7): a
+// load whose mask leaves out its own workgroup writes no LDS.
+TEST_F(Gfx1250RaceTest, cluster_load_peer_only_mask) {
+  auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
+  launchCluster(cluster_load_recipients_kernel<ClusterRequest::PeerOnlyMask>,
+                static_cast<const int *>(src), dst);
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, std::vector<int>(2 * kWave, kUnwrittenValue));
+}
+
+// One wave per workgroup is expected to make the request (CDNA5 ISA 10.7).
+// Here both waves of each workgroup do, into the same tile: an LDS write/write
+// conflict, reported when LDS WAW checking is on.
+__attribute__((cluster_dims(2, 1, 1), amdgpu_flat_work_group_size(2 * kWave, 2 * kWave)))
+__global__ void cluster_load_two_waves_kernel(const int *src) {
+  __shared__ int tile[kTileElements];
+  clusterLoadToLds(src, ldsAddress(tile), kClusterBothRanks);
+  waitAsynccnt<0>();
+  barrier();
+}
+
+TEST_F(Gfx1250RaceTest, cluster_load_two_waves_waw_race) {
+  auto *src = allocWithData<int>(kTileElements);
+  launchCluster(cluster_load_two_waves_kernel, static_cast<const int *>(src));
+  sync();
+  ExpectRace({.findings = FindingCount::OneOrMore,
+              .type = "LDS",
+              .access = "write",
+              .producer = "cluster_load_async_to_lds_b32",
+              .consumer = "cluster_load_async_to_lds_b32"});
+}
+
+// The same with async loads in one ordinary workgroup.
+__global__ __attribute__((amdgpu_flat_work_group_size(2 * kWave, 2 * kWave))) void
+async_load_two_waves_kernel(const int *src) {
+  asyncLoadToLds(src, 0);
+  waitAsynccnt<0>();
+  barrier();
+}
+
+TEST_F(Gfx1250RaceTest, async_load_two_waves_waw_race) {
+  auto *src = allocWithData<int>(kTileElements);
+  async_load_two_waves_kernel<<<1, 2 * kWave, kTileBytes>>>(src);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace({.findings = FindingCount::OneOrMore,
+              .type = "LDS",
+              .access = "write",
+              .producer = "global_load_async_to_lds_b32",
+              .consumer = "global_load_async_to_lds_b32"});
+}
+
+// An async load writes each lane's element at that lane's own LDS address
+// (CDNA5 ISA 10.8.1). Wave 0's lane i writes the int at slot 2i, leaving the
+// odd slots alone. Wave 1 fills and reads back the odd slots with no barrier:
+// they are not the load's bytes. In the race case it reads the even slots.
+template <bool ReadWritten>
+__global__ __attribute__((amdgpu_flat_work_group_size(2 * kWave, 2 * kWave))) void
+async_load_scattered_lanes_kernel(const int *src, int *gaps, int *data) {
+  const uint32_t even = lane() * 2 * kElementBytes;
+  const uint32_t odd = even + kElementBytes;
+  const int wave = waveIndex();
+  if (wave == 0) {
+    asm volatile("global_load_async_to_lds_b32 %[lds], %[offset], %[base]"
+                 :
+                 : [lds] "v"(even), [offset] "v"(lane() * kElementBytes), [base] "s"(src)
+                 : "memory");
+    waitAsynccnt<0>();
+  } else {
+    ldsWrite(odd, kUnwrittenValue);
+    waitDscnt();
+    gaps[lane()] = ldsReadAndWait(ReadWritten ? even : odd);
+  }
+  barrier();
+  if (wave == 1)
+    data[lane()] = ldsReadAndWait(even);
+}
+
+TEST_F(Gfx1250RaceTest, async_load_scattered_lanes) {
+  auto *src = allocWithData<int>(kTileElements);
+  auto *gaps = alloc<int>(kWave), *data = alloc<int>(kWave);
+  async_load_scattered_lanes_kernel<false><<<1, 2 * kWave, 2 * kTileBytes>>>(src, gaps, data);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+  ExpectValues(gaps, std::vector<int>(kWave, kUnwrittenValue));
+  ExpectValues(data, range(0));
+}
+
+TEST_F(Gfx1250RaceTest, async_load_scattered_lanes_race) {
+  auto *src = allocWithData<int>(kTileElements);
+  auto *gaps = alloc<int>(kWave), *data = alloc<int>(kWave);
+  async_load_scattered_lanes_kernel<true><<<1, 2 * kWave, 2 * kTileBytes>>>(src, gaps, data);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  // The waves run in either order, so the race may be reported in either
+  // direction.
+  ExpectAnyRace({kAsyncLoadThenReadRaceExpectation,
+                 {.findings = FindingCount::OneOrMore,
+                  .type = "LDS",
+                  .access = "write",
+                  .producer = "ds_load_b32",
+                  .consumer = "global_load_async_to_lds_b32"}});
+}
+
+// The wide async loads write their whole element at each lane's address
+// (CDNA5 ISA 10.8.1): 8 bytes for b64, 16 for b128. Wave 0's lane i loads
+// element i; wave 1 reads the last int of it after the barrier.
+template <int Ints, bool Wait>
+__global__ __attribute__((amdgpu_flat_work_group_size(2 * kWave, 2 * kWave))) void
+async_load_wide_kernel(const int *src, int *dst) {
+  const uint32_t element = lane() * Ints * kElementBytes;
+  if (waveIndex() == 0) {
+    if constexpr (Ints == 2) {
+      asm volatile("global_load_async_to_lds_b64 %[lds], %[offset], %[base]"
+                   :
+                   : [lds] "v"(element), [offset] "v"(element), [base] "s"(src)
+                   : "memory");
+    } else {
+      asm volatile("global_load_async_to_lds_b128 %[lds], %[offset], %[base]"
+                   :
+                   : [lds] "v"(element), [offset] "v"(element), [base] "s"(src)
+                   : "memory");
+    }
+    if constexpr (Wait)
+      waitAsynccnt<0>();
+  }
+  barrier();
+  if (waveIndex() == 1)
+    dst[lane()] = ldsReadAndWait(element + (Ints - 1) * kElementBytes);
+  waitAsynccnt<0>();
+}
+
+/// The last int of each lane's `ints`-int element of an allocWithData() source.
+std::vector<int> lastIntOfEachElement(int ints) {
+  std::vector<int> values(kWave);
+  for (int index = 0; index < kWave; ++index)
+    values[index] = index * ints + ints - 1;
+  return values;
+}
+
+static constexpr RaceExpectation kWideAsyncLoadThenReadRaceExpectation{
+    .findings = FindingCount::OneOrMore,
+    .type = "LDS",
+    .access = "read",
+    .wave = 1,
+    .producer = "global_load_async_to_lds_b",
+    .consumer = "ds_load_b32",
+};
+
+TEST_F(Gfx1250RaceTest, async_load_b64) {
+  auto *src = allocWithData<int>(2 * kTileElements), *dst = alloc<int>(kWave);
+  async_load_wide_kernel<2, true><<<1, 2 * kWave, 2 * kTileBytes>>>(src, dst);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, lastIntOfEachElement(2));
+}
+
+TEST_F(Gfx1250RaceTest, async_load_b64_race) {
+  auto *src = allocWithData<int>(2 * kTileElements), *dst = alloc<int>(kWave);
+  async_load_wide_kernel<2, false><<<1, 2 * kWave, 2 * kTileBytes>>>(src, dst);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace(kWideAsyncLoadThenReadRaceExpectation);
+}
+
+TEST_F(Gfx1250RaceTest, async_load_b128) {
+  auto *src = allocWithData<int>(4 * kTileElements), *dst = alloc<int>(kWave);
+  async_load_wide_kernel<4, true><<<1, 2 * kWave, 4 * kTileBytes>>>(src, dst);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, lastIntOfEachElement(4));
+}
+
+TEST_F(Gfx1250RaceTest, async_load_b128_race) {
+  auto *src = allocWithData<int>(4 * kTileElements), *dst = alloc<int>(kWave);
+  async_load_wide_kernel<4, false><<<1, 2 * kWave, 4 * kTileBytes>>>(src, dst);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace(kWideAsyncLoadThenReadRaceExpectation);
+}
+
 } // namespace

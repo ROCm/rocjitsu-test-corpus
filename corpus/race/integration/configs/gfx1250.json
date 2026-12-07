@@ -176,6 +176,31 @@
     "split_barrier_exited_writer_read_before_wait_race",
     "split_barrier_signal_then_exit_race",
     "split_barrier_pingpong",
-    "split_barrier_pingpong_wait_after_signal_race"
+    "split_barrier_pingpong_wait_after_signal_race",
+    "cluster_load_cross_wave",
+    "cluster_load_cross_wave_no_asynccnt_race",
+    "cluster_load_cross_wave_no_barrier_race",
+    "cluster_load_mask_zero",
+    "cluster_load_mask_zero_race",
+    "cluster_load_outside_a_cluster",
+    "cluster_load_outside_a_cluster_race",
+    "cluster_load_same_wave",
+    "cluster_load_same_wave_race",
+    "cluster_load_cluster_barrier",
+    "cluster_load_cluster_barrier_no_asynccnt_race",
+    "cluster_load_only_one_workgroup_requests",
+    "cluster_load_peer_only_mask",
+    "cluster_load_two_waves_waw_race",
+    "async_load_two_waves_waw_race",
+    "async_load_scattered_lanes",
+    "async_load_scattered_lanes_race",
+    "async_load_b64",
+    "async_load_b64_race",
+    "async_load_b128",
+    "async_load_b128_race"
+  ],
+  "lds_waw_tests": [
+    "cluster_load_two_waves_waw_race",
+    "async_load_two_waves_waw_race"
   ]
 }
