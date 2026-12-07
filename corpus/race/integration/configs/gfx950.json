@@ -107,6 +107,8 @@
     "global_to_lds_masked_lanes",
     "global_to_lds_after_read_wait",
     "global_to_lds_over_pending_read_race",
+    "global_to_lds_over_other_wave_read",
+    "global_to_lds_over_other_wave_read_race",
     "global_to_lds_two_waves_waw_race"
   ],
   "lds_waw_tests": [

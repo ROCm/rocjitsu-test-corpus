@@ -1408,8 +1408,8 @@ TEST_F(Gfx950RaceTest, global_to_lds_masked_lanes) {
 }
 
 // A wave reads an LDS dword and then loads over it. The read completes on
-// lgkmcnt and the load on vmcnt, so nothing orders the load after the read
-// until the wave waits on lgkmcnt.
+// lgkmcnt and the load on vmcnt. As a conservative rule the detector reports
+// the load until the wave waits on lgkmcnt for the read.
 template <bool WaitForRead>
 __global__ void global_to_lds_over_read_kernel(const unsigned *src, unsigned *out) {
   const unsigned tid = threadIdx.x;
@@ -1449,6 +1449,62 @@ TEST_F(Gfx950RaceTest, global_to_lds_over_pending_read_race) {
               .access = "write",
               .producer = "ds_read_b32",
               .consumer = "global_load_lds_dword"});
+}
+
+// Wave 1 reads the tile and waits for its read; wave 0 then loads over it.
+// A barrier between the two orders the load after the other wave's read.
+// Without it nothing does, and the waves run in either order.
+template <bool Barrier>
+__attribute__((amdgpu_flat_work_group_size(2 * kDtlLanes, 2 * kDtlLanes))) __global__ void
+global_to_lds_over_other_wave_read_kernel(const unsigned *src, unsigned *out) {
+  const unsigned wave = __builtin_amdgcn_readfirstlane(threadIdx.x / kDtlLanes);
+  const unsigned lane = threadIdx.x % kDtlLanes;
+  if (wave == 1)
+    out[lane] = dtlRead(lane);
+  if constexpr (Barrier)
+    dtlBarrier();
+  if (wave == 0) {
+    unsigned saved_m0;
+    asm volatile("s_mov_b32 %[saved_m0], m0\n"
+                 "s_mov_b32 m0, 0\n"
+                 "global_load_lds_dword %[source], off\n"
+                 "s_waitcnt vmcnt(0)\n"
+                 "s_mov_b32 m0, %[saved_m0]\n"
+                 : [saved_m0] "=&s"(saved_m0)
+                 : [source] "v"(src + lane)
+                 : "memory");
+  }
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_over_other_wave_read) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  global_to_lds_over_other_wave_read_kernel<true><<<1, 2 * kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+}
+
+TEST_F(Gfx950RaceTest, global_to_lds_over_other_wave_read_race) {
+  auto *src = alloc<unsigned>(kDtlLanes), *out = alloc<unsigned>(kDtlLanes);
+  upload(src, dtlSource());
+  global_to_lds_over_other_wave_read_kernel<false><<<1, 2 * kDtlLanes, kDtlTileBytes>>>(src, out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  // The waves run in either order, so the race may be reported in either
+  // direction.
+  ExpectAnyRace({{.kernel = "global_to_lds_over_other_wave_read_kernel",
+                  .type = "LDS",
+                  .access = "write",
+                  .wave = 0,
+                  .producer = "ds_read_b32",
+                  .consumer = "global_load_lds_dword"},
+                 {.kernel = "global_to_lds_over_other_wave_read_kernel",
+                  .type = "LDS",
+                  .access = "read",
+                  .wave = 1,
+                  .producer = "global_load_lds_dword",
+                  .consumer = "ds_read_b32"}});
 }
 
 // Both waves load into the same LDS dwords. Each waits for its own load, but
