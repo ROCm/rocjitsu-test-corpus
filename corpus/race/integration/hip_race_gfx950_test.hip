@@ -1246,9 +1246,11 @@ TEST_F(Gfx950RaceTest, global_to_lds_ubyte_race) {
 /// then waits on vmcnt if `Wait`.
 template <bool Wait> __device__ __forceinline__ void bufferLoadToLds(const unsigned *src) {
   const uintptr_t base = reinterpret_cast<uintptr_t>(src);
-  // A raw buffer descriptor over the tile: base address, then stride 4 and
-  // the tile's size in bytes, then the same format word buffer_load_lds_kernel
-  // uses.
+  // A raw buffer resource over the tile, as buffer_load_lds_kernel builds
+  // it: the base address (low word, then the high bits with no stride), the
+  // tile's size in bytes, and the format word of a one-component 32-bit
+  // buffer: destination select X (4) in bits [2:0], a number format (7) in
+  // bits [14:12] and the 32-bit data format (4) from bit 15.
   const unsigned w0 = static_cast<unsigned>(base);
   const unsigned w1 = static_cast<unsigned>(base >> 32) & 0xFFFFu;
   const unsigned w2 = kDtlTileBytes;
