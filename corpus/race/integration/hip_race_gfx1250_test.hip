@@ -4003,7 +4003,10 @@ __device__ inline void clusterLoadToLds(const int *src, uint32_t tile_offset, ui
 __device__ inline void clusterBarrierSignal() { asm volatile("s_barrier_signal -3" ::: "memory"); }
 __device__ inline void clusterBarrierWait() { asm volatile("s_barrier_wait -3" ::: "memory"); }
 
-/// Launch `kernel` as one cluster of two workgroups of two waves.
+/// Launch `kernel` as one cluster of two workgroups of two waves. Both
+/// workgroups run the same code in one dispatch, and the race plugin reports
+/// a race once per dispatch for the instructions involved, so a race that
+/// each workgroup has is reported once.
 template <typename... Args> void launchCluster(void (*kernel)(Args...), Args... args) {
   hipLaunchAttribute cluster{};
   cluster.id = hipLaunchAttributeClusterDimension;
@@ -4020,14 +4023,6 @@ template <typename... Args> void launchCluster(void (*kernel)(Args...), Args... 
 std::vector<int> bothWorkgroups(std::vector<int> first, const std::vector<int> &second) {
   first.insert(first.end(), second.begin(), second.end());
   return first;
-}
-
-/// `expected` as one or more reports. A race between waves that no barrier
-/// orders can be found in either direction, and in a different direction in
-/// each workgroup, so the number of reports is not fixed.
-constexpr RaceExpectation inEitherOrder(RaceExpectation expected) {
-  expected.findings = FindingCount::OneOrMore;
-  return expected;
 }
 
 static constexpr RaceExpectation kClusterLoadThenReadRaceExpectation{
@@ -4090,10 +4085,12 @@ TEST_F(Gfx1250RaceTest, cluster_load_cross_wave_no_barrier_race) {
   launchCluster(cluster_load_cross_wave_kernel<kClusterBothRanks, SyncMode::WaitOnly>,
                 static_cast<const int *>(src), dst);
   sync();
-  // Without a barrier the waves run in either order, so the race may be
-  // reported in either direction.
-  ExpectAnyRace({inEitherOrder(kClusterLoadThenReadRaceExpectation),
-                 inEitherOrder(kReadThenClusterLoadRaceExpectation)});
+  // Without a barrier the waves run in either order, so the race is found
+  // in one of two directions: by wave 1's read after the load, or by wave
+  // 0's load after the read. Whichever workgroup reports first, its report
+  // covers both instructions for the dispatch, so there is exactly one.
+  ExpectAnyRace({byWave(kClusterLoadThenReadRaceExpectation, 1),
+                 byWave(kReadThenClusterLoadRaceExpectation, 0)});
 }
 
 // A mask of zero is a non-multicast load that returns to the requesting
