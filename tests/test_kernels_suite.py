@@ -43,14 +43,24 @@ def guitar_hero_cases(target):
     ]
 
 
-@pytest.mark.parametrize("target", ["gfx1100", "gfx1201", "gfx950", "gfx1250"])
+@pytest.mark.parametrize(
+    "target, case_names",
+    [
+        ("gfx1100", {"guitar_hero_rdna3", "guitar_hero_rdna3_wave64"}),
+        ("gfx1200", {"guitar_hero_gfx1200", "guitar_hero_gfx1200_wave64"}),
+        ("gfx1201", {"guitar_hero", "guitar_hero_wave64"}),
+        ("gfx950", {"guitar_hero_cdna4"}),
+        ("gfx1250", {"guitar_hero_cdna5"}),
+    ],
+)
 @pytest.mark.parametrize("reverse", [False, True])
 def test_cached_build_preserves_runtime_arguments_and_logs(
-    kernel_session, target, reverse
+    kernel_session, target, case_names, reverse
 ):
     context, manager, commands = kernel_session
     cases = guitar_hero_cases(target)
-    assert len(cases) == (4 if target in ("gfx1100", "gfx1201") else 2)
+    assert {case.metadata["name"] for case in cases} == case_names
+    assert len(cases) == 2 * len(case_names)
     if reverse:
         cases.reverse()
     builds = defaultdict(list)

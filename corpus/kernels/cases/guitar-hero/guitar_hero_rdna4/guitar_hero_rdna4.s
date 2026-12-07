@@ -1,12 +1,12 @@
-; gfx1201 wave32/wave64, exactly 64 work-items per independent workgroup.
-; This one source is assembled once for each strict wave mode, then both
-; entries are linked into guitar_hero_rdna4.hsaco. The SDK's mixed-wave
+; RDNA4 wave32/wave64, exactly 64 work-items per independent workgroup.
+; This source is assembled once for each strict wave mode and target, then
+; both wave entries are linked into that target's code object. The SDK's mixed-wave
 ; parser rejects some sparse-WMMA index_key operands, so both modes retain
 ; their normal operand validation rather than using a permissive assembler.
 .ifndef GUITAR_HERO_WAVE_SIZE
 .error "Define GUITAR_HERO_WAVE_SIZE as 32 or 64"
 .endif
-.amdgcn_target "amdgcn-amd-amdhsa--gfx1201"
+.amdgcn_target GUITAR_HERO_TARGET
 .amdhsa_code_object_version 6
 .set GH_GFX1201_ALU_HAZARDS, 1
 
@@ -1985,7 +1985,7 @@ gh_wmma_float_accumulators 128/GUITAR_HERO_WAVE_SIZE, \acc_bits, \acc_bf16
 .endm
 
 .macro guitar_hero_kernel name, cc, wave_size, sgpr_count
-; gfx1201, both wave sizes, exactly 64 work-items per independent workgroup.
+; RDNA4, both wave sizes, exactly 64 work-items per independent workgroup.
 ; v0=local id, v1:2=integer inputs, v3=lane, v4:6=finite FP inputs.
 ; v16:31=checkpoint results, v32:47=matrix operands, v60:61=rolling digest.
 ; s4:5=group output, s6:7=optional raw checkpoint, s8=seed, s9=trace id.
@@ -28945,7 +28945,7 @@ s_endpgm
 .amdgpu_metadata
 ---
 amdhsa.version: [1, 2]
-amdhsa.target: amdgcn-amd-amdhsa--gfx1201
+amdhsa.target: GUITAR_HERO_TARGET
 amdhsa.kernels:
   - .name: \name
     .symbol: \name\().kd

@@ -20,11 +20,16 @@ def test_checkpoint_layout(manifest):
     name = metadata["name"]
     source = (
         case.parent / "guitar_hero_rdna4.s"
-        if metadata["supported_targets"] == ["gfx1201"]
+        if case.parent.name == "guitar_hero_rdna4"
         else case / f"{name}.s"
     )
     assembly = source.read_text()
-    checkpoints = re.findall(r'"([^"]+)"', (case / "checkpoints.inc").read_text())
+    runner = (case / metadata["runner"]).read_text()
+    checkpoint_include = re.search(
+        r'^#include "([^"]*checkpoints\.inc)"$', runner, re.MULTILINE
+    )
+    assert checkpoint_include is not None
+    checkpoints = re.findall(r'"([^"]+)"', (case / checkpoint_include[1]).read_text())
     ids = [int(n) for n in re.findall(r"^checkpoint (\d+)$", assembly, re.MULTILINE)]
     assert ids == list(range(len(checkpoints)))
     assert len(set(checkpoints)) == len(checkpoints)

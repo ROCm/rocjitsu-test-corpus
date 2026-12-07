@@ -6,10 +6,10 @@ defines the exact inputs. No saved expected outputs are included.
 
 ## RDNA4
 
-Both gfx1201 variants share one assembly source and code object, with separate
-entry points and runner configurations. The build assembles each entry in
-its strict wave mode because the SDK's mixed-wave parser rejects some sparse
-WMMA selectors. Both include all eleven dense and eleven sparse gfx1201 WMMA
+The gfx1200 and gfx1201 cases share the assembly source. Each target has its
+own code object with wave32 and wave64 entry points. The build assembles each
+entry in strict wave mode because the SDK's mixed-wave parser rejects some
+sparse WMMA selectors. The entries include eleven dense and eleven sparse WMMA
 mnemonics, plus FP8/BF8 conversions and dot products, scalar floating-point ALU,
 pseudo-scalar operations and selected formatted buffers. Stochastic conversions
 use explicit deterministic random-bit inputs. Each lane has 64 bytes of scratch.

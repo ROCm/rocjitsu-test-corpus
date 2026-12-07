@@ -1,4 +1,5 @@
 if(NOT "gfx1201" IN_LIST CMAKE_HIP_ARCHITECTURES AND
+   NOT "gfx1200" IN_LIST CMAKE_HIP_ARCHITECTURES AND
    NOT "gfx1100" IN_LIST CMAKE_HIP_ARCHITECTURES AND
    NOT "gfx942" IN_LIST CMAKE_HIP_ARCHITECTURES AND
    NOT "gfx950" IN_LIST CMAKE_HIP_ARCHITECTURES AND
@@ -11,32 +12,37 @@ get_filename_component(guitar_hero_llvm_bin "${CMAKE_HIP_COMPILER}" DIRECTORY)
 find_program(GUITAR_HERO_LLD NAMES ld.lld
     PATHS "${guitar_hero_llvm_bin}" NO_DEFAULT_PATH REQUIRED)
 
-if("gfx1201" IN_LIST CMAKE_HIP_ARCHITECTURES)
+function(add_rdna4_guitar_hero_code_object target object_name)
+    if(NOT "${target}" IN_LIST CMAKE_HIP_ARCHITECTURES)
+        return()
+    endif()
     # Keep each assembler invocation in its strict wave mode. Mixed-wave
     # parsing rejects some sparse-WMMA index_key operands in the current SDK.
-    # Both entries and their metadata are linked into one code object.
+    # Both entries and their metadata are linked into one code object per target.
+    set(output "${CMAKE_CURRENT_BINARY_DIR}/${object_name}")
+    set(target_define "-DGUITAR_HERO_TARGET=\"amdgcn-amd-amdhsa--${target}\"")
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_rdna4/guitar_hero_rdna4.s")
     add_custom_command(
-        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4.hsaco"
-        BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave32.o"
-            "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave64.o"
-        COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=gfx1201
-            -mno-wavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" -Wa,-defsym,GUITAR_HERO_WAVE_SIZE=32 -x assembler
-            -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_rdna4/guitar_hero_rdna4.s"
-            -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave32.o"
-        COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=gfx1201
-            -mwavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" -Wa,-defsym,GUITAR_HERO_WAVE_SIZE=64 -x assembler
-            -c "${CMAKE_CURRENT_SOURCE_DIR}/guitar_hero_rdna4/guitar_hero_rdna4.s"
-            -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave64.o"
+        OUTPUT "${output}.hsaco"
+        BYPRODUCTS "${output}_wave32.o" "${output}_wave64.o"
+        COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=${target}
+            -mno-wavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" "${target_define}"
+            -Wa,-defsym,GUITAR_HERO_WAVE_SIZE=32 -x assembler-with-cpp
+            -c "${source}" -o "${output}_wave32.o"
+        COMMAND "${CMAKE_HIP_COMPILER}" -target amdgcn-amd-amdhsa -mcpu=${target}
+            -mwavefrontsize64 -I "${CMAKE_CURRENT_SOURCE_DIR}" "${target_define}"
+            -Wa,-defsym,GUITAR_HERO_WAVE_SIZE=64 -x assembler-with-cpp
+            -c "${source}" -o "${output}_wave64.o"
         COMMAND "${GUITAR_HERO_LLD}" -shared
-            "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave32.o"
-            "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4_wave64.o"
-            -o "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4.hsaco"
-        DEPENDS guitar_hero_rdna4/guitar_hero_rdna4.s integer_reduction.inc scalar_math.inc packed_fp16.inc shared_fp8.inc cross_lane.inc float_atomics.inc
+            "${output}_wave32.o" "${output}_wave64.o" -o "${output}.hsaco"
+        DEPENDS "${source}" integer_reduction.inc scalar_math.inc packed_fp16.inc shared_fp8.inc cross_lane.inc float_atomics.inc
         VERBATIM
     )
-    add_custom_target(guitar_hero_rdna4_code_object
-        DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/guitar_hero_rdna4.hsaco")
-endif()
+    add_custom_target(${object_name}_code_object DEPENDS "${output}.hsaco")
+endfunction()
+
+add_rdna4_guitar_hero_code_object(gfx1201 guitar_hero_rdna4)
+add_rdna4_guitar_hero_code_object(gfx1200 guitar_hero_rdna4_gfx1200)
 
 if("gfx1100" IN_LIST CMAKE_HIP_ARCHITECTURES)
     add_custom_command(
@@ -117,6 +123,8 @@ endfunction()
 
 add_guitar_hero(guitar_hero guitar_hero_rdna4/guitar_hero_wave32 gfx1201 guitar_hero_rdna4_code_object)
 add_guitar_hero(guitar_hero_wave64 guitar_hero_rdna4/guitar_hero_wave64 gfx1201 guitar_hero_rdna4_code_object)
+add_guitar_hero(guitar_hero_gfx1200 guitar_hero_rdna4/guitar_hero_gfx1200_wave32 gfx1200 guitar_hero_rdna4_gfx1200_code_object)
+add_guitar_hero(guitar_hero_gfx1200_wave64 guitar_hero_rdna4/guitar_hero_gfx1200_wave64 gfx1200 guitar_hero_rdna4_gfx1200_code_object)
 add_guitar_hero(guitar_hero_rdna3 guitar_hero_rdna3 gfx1100 guitar_hero_rdna3_code_object)
 add_guitar_hero(guitar_hero_rdna3_wave64 guitar_hero_rdna3_wave64 gfx1100 guitar_hero_rdna3_wave64_code_object)
 
