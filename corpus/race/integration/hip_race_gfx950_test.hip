@@ -1157,10 +1157,11 @@ TEST_F(Gfx950RaceTest, global_to_lds_dwordx4_cross_wave_race) {
 
 // --- Direct-to-LDS loads: element widths, lanes and ordering ---
 //
-// A load with an LDS destination writes one dword per active lane, at
-// M0 + 4 * lane of the workgroup's LDS, and completes on vmcnt. The byte load
-// writes its zero-extended value as a whole dword. The reader of those bytes
-// needs the producer's vmcnt wait and, in another wave, a barrier after it.
+// As the simulator executes it on gfx950, a load with an LDS destination
+// writes one dword per active lane, at M0 + 4 * lane of the workgroup's LDS,
+// and completes on vmcnt. The byte load writes its zero-extended value as a
+// whole dword. The detector requires the producer's vmcnt wait before a read
+// of those bytes and, for a reader in another wave, a barrier after it.
 
 constexpr int kDtlLanes = 64; // gfx950 runs wave64.
 constexpr unsigned kDtlTileBytes = kDtlLanes * sizeof(unsigned);
@@ -1246,11 +1247,12 @@ TEST_F(Gfx950RaceTest, global_to_lds_ubyte_race) {
 /// then waits on vmcnt if `Wait`. M0, the LDS base of the load, is restored.
 template <bool Wait> __device__ __forceinline__ void bufferLoadToLds(const unsigned *src) {
   const uintptr_t base = reinterpret_cast<uintptr_t>(src);
-  // A raw buffer resource over the tile, as buffer_load_lds_kernel builds
-  // it: the base address (low word, then the high bits with no stride), the
-  // tile's size in bytes, and the format word of a one-component 32-bit
-  // buffer: destination select X (4) in bits [2:0], a number format (7) in
-  // bits [14:12] and the 32-bit data format (4) from bit 15.
+  // A raw buffer resource over the source array, in the gfx950 resource
+  // layout, with the words buffer_load_lds_kernel above uses: the base
+  // address (low word, then the high bits with no stride), the size in
+  // bytes, and the format word of a one-component 32-bit buffer:
+  // destination select X (4) in bits [2:0], a number format (7) in bits
+  // [14:12] and the 32-bit data format (4) from bit 15.
   const unsigned w0 = static_cast<unsigned>(base);
   const unsigned w1 = static_cast<unsigned>(base >> 32) & 0xFFFFu;
   const unsigned w2 = kDtlTileBytes;
