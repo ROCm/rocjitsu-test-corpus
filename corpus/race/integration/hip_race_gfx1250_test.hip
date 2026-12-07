@@ -4207,7 +4207,7 @@ TEST_F(Gfx1250RaceTest, cluster_load_cluster_barrier_no_asynccnt_race) {
 enum class ClusterRequest {
   /// Only workgroup 0 requests, with a mask naming both workgroups.
   OnlyRank0,
-  /// Both request, each with a mask naming only the other workgroup.
+  /// Only workgroup 0 requests, with a mask naming only workgroup 1.
   PeerOnlyMask,
 };
 
@@ -4225,11 +4225,9 @@ __global__ void cluster_load_recipients_kernel(const int *src, int *dst) {
     ldsFillAndWait(base, kUnwrittenValue);
   barrier();
   if (wave == 0) {
-    if constexpr (Request == ClusterRequest::OnlyRank0) {
-      if (rank == 0)
-        clusterLoadToLds(src, base, kClusterBothRanks);
-    } else {
-      clusterLoadToLds(src, base, rank == 0 ? kClusterRank1 : kClusterRank0);
+    if (rank == 0) {
+      clusterLoadToLds(src, base,
+                       Request == ClusterRequest::OnlyRank0 ? kClusterBothRanks : kClusterRank1);
     }
     waitAsynccnt<0>();
   }
@@ -4251,7 +4249,8 @@ TEST_F(Gfx1250RaceTest, cluster_load_only_one_workgroup_requests) {
 }
 
 // M0[n] = 0 means workgroup n does not receive the data (CDNA5 ISA 10.7): a
-// load whose mask leaves out its own workgroup writes no LDS.
+// load whose mask leaves out its own workgroup writes no LDS there. Workgroup
+// 1, which the mask names, makes no request and so receives nothing either.
 TEST_F(Gfx1250RaceTest, cluster_load_peer_only_mask) {
   auto *src = allocWithData<int>(kTileElements), *dst = alloc<int>(2 * kWave);
   launchCluster(cluster_load_recipients_kernel<ClusterRequest::PeerOnlyMask>,
