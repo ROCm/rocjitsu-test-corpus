@@ -41,6 +41,7 @@ Collected kernel cases:
 | `guitar-hero/guitar_hero_rdna4/guitar_hero_wave64` | `gfx1201`, wave64 | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_rdna3` | `gfx1100`, wave32 | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_rdna3_wave64` | `gfx1100`, wave64 | Launch and workgroup-consistency smoke |
+| `guitar-hero/guitar_hero_rdna1/guitar_hero_gfx101{0,1,2}_wave{32,64}` | `gfx1010`, `gfx1011`, `gfx1012`, both wave sizes | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_cdna3` | `gfx942`, wave64 | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_cdna4` | `gfx950`, wave64 | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_cdna5` | `gfx1250`, wave32 | Launch and workgroup-consistency smoke |

@@ -71,6 +71,17 @@ GS/debug operations, older prefetch-distance control and pixel termination remai
 excluded. SDK-rejected forms, including extended READFIRSTLANE, are omitted.
 RDNA4 wave64 coverage does not establish RDNA3 wave64 coverage.
 
+## RDNA1
+
+The three targets share the RDNA1 assembly and baseline checkpoints. Wave32 runs
+two waves per 64-work-item group and wave64 runs one. Each wave entry uses its
+own EXEC and VCC width. The target-specific HSACO retains both entry descriptors.
+
+`gfx1011` and `gfx1012` append checkpoints for the two FP16-to-FP32 dot forms
+and seven integer dot forms, including the compact signed INT8 accumulator.
+Strict assembly for `gfx1010` excludes those instructions and their checkpoint
+slots. The compiler uses the same packed-dot opcodes for the two minor targets.
+
 ## CDNA3
 
 The gfx942 variant runs one wave64 per workgroup. It covers scalar FP16, FP32,

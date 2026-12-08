@@ -43,14 +43,20 @@ def guitar_hero_cases(target):
     ]
 
 
-@pytest.mark.parametrize("target", ["gfx1100", "gfx1201", "gfx950", "gfx1250"])
+@pytest.mark.parametrize(
+    "target, expected_cases",
+    [
+        ("gfx1010", 4), ("gfx1011", 4), ("gfx1012", 4), ("gfx1100", 4),
+        ("gfx1201", 4), ("gfx950", 2), ("gfx1250", 2),
+    ],
+)
 @pytest.mark.parametrize("reverse", [False, True])
 def test_cached_build_preserves_runtime_arguments_and_logs(
-    kernel_session, target, reverse
+    kernel_session, target, expected_cases, reverse
 ):
     context, manager, commands = kernel_session
     cases = guitar_hero_cases(target)
-    assert len(cases) == (4 if target in ("gfx1100", "gfx1201") else 2)
+    assert len(cases) == expected_cases
     if reverse:
         cases.reverse()
     builds = defaultdict(list)
@@ -74,6 +80,18 @@ def test_cached_build_preserves_runtime_arguments_and_logs(
         assert log_path.parent.name == variant
         assert log_path.parent.parent.name == case.path.parent.name
         assert log_path.read_text().endswith(f"--groups {groups}")
+
+
+@pytest.mark.parametrize("target", ["gfx1010", "gfx1011", "gfx1012"])
+def test_rdna1_discovers_only_the_matching_wave_cases(target):
+    cases = guitar_hero_cases(target)
+    assert {
+        (case.metadata["name"], case.run["variant"]) for case in cases
+    } == {
+        (f"guitar_hero_{target}_wave{wave}", variant)
+        for wave in (32, 64)
+        for variant in ("one_group", "independent_groups")
+    }
 
 
 def test_cached_build_preserves_runtime_inputs_environment_and_validation(

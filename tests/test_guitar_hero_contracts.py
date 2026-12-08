@@ -16,6 +16,9 @@ MANIFESTS = sorted(CASES.rglob("case.json"))
 @pytest.mark.parametrize("manifest", MANIFESTS, ids=lambda path: path.parent.name)
 def test_checkpoint_layout(manifest):
     case = manifest.parent
+    if case.parent.name == "guitar_hero_rdna1":
+        check_rdna1_checkpoint_layout(case)
+        return
     metadata = json.loads(manifest.read_text())
     name = metadata["name"]
     source = (
@@ -43,6 +46,47 @@ def test_checkpoint_layout(manifest):
         assert ".wavefront_size: 32" in assembly
         assert ".private_segment_fixed_size: 192" in assembly
         assert ".group_segment_fixed_size: 8192" in assembly
+
+
+def check_rdna1_checkpoint_layout(case):
+    family = case.parent
+    assembly = (family / "guitar_hero_rdna1.s").read_text()
+    baseline, variant = assembly.split("\n.if GH_RDNA1_DOT\n", 1)
+    dot_block = variant.split("\n.endif\n", 1)[0]
+
+    base_names = re.findall(r'"([^"]+)"', (family / "checkpoints.inc").read_text())
+    dot_names = re.findall(r'"([^"]+)"', (family / "dot_checkpoints.inc").read_text())
+    assert len(set(base_names + dot_names)) == len(base_names) + len(dot_names)
+
+    def ids(source):
+        return [
+            int(value) for value in re.findall(r"^checkpoint (\d+)$", source, re.MULTILINE)
+        ]
+
+    assert ids(baseline) == list(range(len(base_names)))
+    assert ids(dot_block) == list(range(len(base_names), len(base_names) + len(dot_names)))
+    assert not ids(variant[len(dot_block):])
+    assert set(re.findall(r"^v_(dot\w+) ", dot_block, re.MULTILINE)) == set(dot_names)
+    assert not re.search(r"^v_dot", baseline, re.MULTILINE)
+    assert re.search(
+        rf"^\.set GH_CHECKPOINT_COUNT, {len(base_names)} \+ GH_RDNA1_DOT\*{len(dot_names)}$",
+        assembly,
+        re.MULTILINE,
+    )
+    assert "s_mul_i32 s12, s2, GH_CHECKPOINT_COUNT*512" in assembly
+    assert "v_add_nc_u32 v62, 512*\\id, v62" in assembly
+
+    target, wave = re.fullmatch(r"guitar_hero_(gfx101[012])_wave(32|64)", case.name).groups()
+    metadata = json.loads((case / "case.json").read_text())
+    assert metadata["supported_targets"] == [target]
+    runner = (case / "runner.cpp").read_text()
+    includes = re.findall(r'^#include "\.\./(.*?\.inc)"$', runner, re.MULTILINE)
+    expected_includes = ["checkpoints.inc"]
+    if target != "gfx1010":
+        expected_includes.append("dot_checkpoints.inc")
+    assert includes == expected_includes
+    assert f'"guitar_hero_rdna1_wave{wave}", "{target}"' in runner
+    assert f'"guitar_hero_{target}.hsaco"' in runner
 
 
 def test_cdna5_scheduling_contract():

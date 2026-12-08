@@ -20,6 +20,12 @@ completed. Identical incorrect results across all groups are not detected.
 | [guitar_hero_wave64](guitar_hero_rdna4/guitar_hero_wave64/) | gfx1201 | 64 | 684 |
 | [guitar_hero_rdna3](guitar_hero_rdna3/) | gfx1100 | 32 | 666 |
 | [guitar_hero_rdna3_wave64](guitar_hero_rdna3_wave64/) | gfx1100 | 64 | 16 |
+| [guitar_hero_gfx1010_wave32](guitar_hero_rdna1/guitar_hero_gfx1010_wave32/) | gfx1010 | 32 | 26 |
+| [guitar_hero_gfx1010_wave64](guitar_hero_rdna1/guitar_hero_gfx1010_wave64/) | gfx1010 | 64 | 26 |
+| [guitar_hero_gfx1011_wave32](guitar_hero_rdna1/guitar_hero_gfx1011_wave32/) | gfx1011 | 32 | 35 |
+| [guitar_hero_gfx1011_wave64](guitar_hero_rdna1/guitar_hero_gfx1011_wave64/) | gfx1011 | 64 | 35 |
+| [guitar_hero_gfx1012_wave32](guitar_hero_rdna1/guitar_hero_gfx1012_wave32/) | gfx1012 | 32 | 35 |
+| [guitar_hero_gfx1012_wave64](guitar_hero_rdna1/guitar_hero_gfx1012_wave64/) | gfx1012 | 64 | 35 |
 | [guitar_hero_cdna3](guitar_hero_cdna3/) | gfx942 | 64 | 61 |
 | [guitar_hero_cdna4](guitar_hero_cdna4/) | gfx950 | 64 | 1270 |
 | [guitar_hero_cdna5](guitar_hero_cdna5/) | gfx1250 | 32 | 888 |
@@ -30,8 +36,13 @@ All runners use [runner.hpp](runner.hpp). The RDNA4 entries share
 assembled separately in each strict wave mode to retain operand validation.
 The gfx1100 wave64 entry shares the RDNA3 checkpoint code and exercises
 classification, ordered equality, and floating-point WMMA. The gfx942 variant covers
-FP16, FP32, and FP64 math, FP16 dot, and dense and sparse MFMA. Building requires
-no source generator. [ISA-NOTES.md](ISA-NOTES.md) describes target differences and limits.
+FP16, FP32, and FP64 math, FP16 dot, and dense and sparse MFMA.
+
+RDNA1 uses one [assembly source](guitar_hero_rdna1/guitar_hero_rdna1.s)
+for all six entries and one code object per target. Each code object contains
+separately assembled wave32 and wave64 entries. The `gfx1011` and `gfx1012`
+entries append dot-product checkpoints to the shared RDNA1 sequence.
+[ISA-NOTES.md](ISA-NOTES.md) describes target differences and limits.
 
 ## Build and run
 
@@ -52,7 +63,8 @@ gh_exe="$PWD/build/guitar-hero/cases/guitar-hero/$gh_case"
 ```
 
 Keep the executable and code object together. RDNA4 uses
-`guitar_hero_rdna4.hsaco`; other code objects use the case name.
+`guitar_hero_rdna4.hsaco`. RDNA1 uses `guitar_hero_<target>.hsaco`.
+The other code objects use the case name.
 `--code-object PATH` overrides the location. `--help` lists the launch controls.
 The harness selects a visible device of the requested architecture; external
 tooling selects hardware or simulation.
@@ -64,6 +76,18 @@ launch arguments, inputs and log directories:
 ```sh
 python -m pytest tests/test_corpus.py --target "$gh_target" --suite kernels --case "$gh_case"
 ```
+
+For example, to build and run both wave sizes on a native `gfx1011` device:
+
+```sh
+python -m pytest tests/test_corpus.py --target gfx1011 --suite kernels \
+  --case guitar_hero_gfx1011_wave32 --case guitar_hero_gfx1011_wave64
+```
+
+Use the matching target and case names for `gfx1010` and `gfx1012`.
+For simulation, add `--run-wrapper "rocjitsu --config /path/to/device.json --"`
+with a matching simulator profile. The `gfx1011` and `gfx1012` runs require a
+rocjitsu build that registers these targets and enables their dot instructions.
 
 Host-only checks of checkpoint layout, output stride, manifest discovery and
 cached runtime dispatch run separately, without a GPU or compiled kernel:
