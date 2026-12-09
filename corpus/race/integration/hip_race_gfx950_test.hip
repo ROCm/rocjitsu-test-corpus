@@ -791,7 +791,8 @@ TEST_F(Gfx950RaceTest, lds_cross_wave_race) {
 
 // Only one lane per wave writes, so this isolates cross-wave WAW from
 // overlapping lanes within one instruction. The final barrier orders the
-// read after both writes; it cannot order the two writes against each other.
+// read after both writes; it cannot order the two writes against each other,
+// so the race is reported at the read, which returns whichever landed last.
 template <bool OrderWrites>
 __attribute__((amdgpu_flat_work_group_size(128, 128))) __global__ void
 lds_cross_wave_waw_kernel(unsigned *out, unsigned second_value) {
@@ -810,10 +811,10 @@ lds_cross_wave_waw_kernel(unsigned *out, unsigned second_value) {
 static constexpr RaceExpectation kLdsCrossWaveWawExpectation{
     .kernel = "lds_cross_wave_waw_kernel",
     .type = "LDS",
-    .access = "write",
+    .access = "read",
     .lane = 0,
     .producer = "flat_store_dword",
-    .consumer = "flat_store_dword",
+    .consumer = "flat_load_dword",
 };
 
 TEST_F(Gfx950RaceTest, lds_cross_wave_waw_race) {
