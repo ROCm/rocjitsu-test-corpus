@@ -176,6 +176,14 @@
     "split_barrier_exited_writer_read_before_wait_race",
     "split_barrier_signal_then_exit_race",
     "split_barrier_pingpong",
-    "split_barrier_pingpong_wait_after_signal_race"
+    "split_barrier_pingpong_wait_after_signal_race",
+    "named_leave_orders_writer",
+    "named_signal_then_leave_orders_later_write",
+    "named_leave_orders_read_before_overwrite",
+    "named_store_after_leave_race",
+    "named_leave_peer_skips_wait_race",
+    "named_leave_read_late_drain_race",
+    "named_final_threshold_requires_writer",
+    "named_final_threshold_optional_writer_race"
   ]
 }
