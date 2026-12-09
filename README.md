@@ -245,9 +245,8 @@ by all cases for an architecture, so discovery exclusions do not remove test
 bodies from that program's compilation.
 
 The optional `lds_waw_tests` list enables `plugins.race.lds_waw` only for the
-named cases. The gfx950 WAW tests cover unordered writes of different values,
-which a later read reports, and of identical values, which it does not, plus a
-barrier-ordered control.
+named cases. The gfx950 `lds_waw_NN_*` cases are a tutorial: read in order,
+they introduce the write-after-write rule one step at a time.
 
 CI orchestration remains in rocm-systems. Its
 `.github/workflows/rocjitsu-corpus-tests.yml` runs this suite in the Release
