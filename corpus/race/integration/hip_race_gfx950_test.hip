@@ -1217,10 +1217,11 @@ TEST_F(Gfx950RaceTest, lds_waw_14_atomic_reads_race) {
   ExpectRace(kWawAtomicExpectation);
 }
 
-// Lesson 15. A load into LDS writes bytes the detector does not know when the
-// load issues. Here it loads 7 and wave 1 stores 7, but the detector cannot
-// tell the values match, so the read is reported.
-__global__ void lds_waw_15_unknown_value_kernel(const unsigned *source, unsigned *out) {
+// Lesson 15. A load into LDS fetches its bytes from global memory and writes
+// them to LDS when it completes, after it issues. The detector fills in the
+// load's bytes at that point, before any read can be ordered after it. Here
+// the load fetches 7 and wave 1 stores 7, so the read is not reported.
+__global__ void lds_waw_15_load_same_value_kernel(const unsigned *source, unsigned *out) {
   if (threadIdx.x % 64)
     return;
   if (waw::wave() == 0)
@@ -1232,24 +1233,51 @@ __global__ void lds_waw_15_unknown_value_kernel(const unsigned *source, unsigned
     out[0] = waw::load(0);
 }
 
-static constexpr RaceExpectation kWawUnknownValueExpectation{
+TEST_F(Gfx950RaceTest, lds_waw_15_load_same_value) {
+  auto *out = allocFilled<unsigned>(1, 0);
+  lds_waw_15_load_same_value_kernel<<<1, 128, waw::kLdsBytes>>>(allocFilled<unsigned>(1, 7),
+                                                                out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+  ExpectValues(out, std::vector<unsigned>{7});
+}
+
+// Lesson 16. Two waves load different data into the same LDS dword with no
+// barrier between the loads, as when one wave loads the next tile into a
+// buffer another wave is still filling. Either load can land last.
+__global__ void lds_waw_16_loads_differ_kernel(const unsigned *source, unsigned *out) {
+  if (threadIdx.x % 64)
+    return;
+  waw::load_into_lds(0, source + waw::wave());
+  waw::wait_and_barrier();
+  if (waw::wave() == 0)
+    out[0] = waw::load(0);
+}
+
+static constexpr RaceExpectation kWawLoadsDifferExpectation{
     .type = "LDS",
     .access = "read",
     .wave = 0,
     .lane = 0,
+    .producer = "global_load_lds_dword",
     .consumer = "ds_read_b32",
 };
 
-TEST_F(Gfx950RaceTest, lds_waw_15_unknown_value_race) {
-  auto *out = allocFilled<unsigned>(1, 0);
-  lds_waw_15_unknown_value_kernel<<<1, 128, waw::kLdsBytes>>>(allocFilled<unsigned>(1, 7), out);
+TEST_F(Gfx950RaceTest, lds_waw_16_loads_differ_race) {
+  unsigned *source = nullptr;
+  const std::vector<unsigned> values{1, 2};
+  RACE_HIP_CHECK(hipMalloc(&source, sizeof(unsigned) * values.size()));
+  RACE_HIP_CHECK(
+      hipMemcpy(source, values.data(), sizeof(unsigned) * values.size(), hipMemcpyHostToDevice));
+  lds_waw_16_loads_differ_kernel<<<1, 128, waw::kLdsBytes>>>(source, allocFilled<unsigned>(1, 0));
   RACE_HIP_CHECK(hipGetLastError());
   sync();
-  ExpectRace(kWawUnknownValueExpectation);
-  ExpectValues(out, std::vector<unsigned>{7});
+  ExpectRace(kWawLoadsDifferExpectation);
+  RACE_HIP_CHECK(hipFree(source));
 }
 
-// Lessons 16 and 17. FLAT stores to LDS follow the same rules as DS stores.
+// Lessons 17 and 18. FLAT stores to LDS follow the same rules as DS stores.
 // Here the compiler emits them for a volatile __shared__ variable.
 template <bool OrderWrites>
 __attribute__((amdgpu_flat_work_group_size(128, 128))) __global__ void
@@ -1275,7 +1303,7 @@ static constexpr RaceExpectation kWawFlatExpectation{
     .consumer = "flat_load_dword",
 };
 
-TEST_F(Gfx950RaceTest, lds_waw_16_flat_stores_race) {
+TEST_F(Gfx950RaceTest, lds_waw_17_flat_stores_race) {
   auto *out = allocFilled<unsigned>(1, 0);
   lds_waw_flat_kernel<true><<<1, 128>>>(out, 8);
   RACE_HIP_CHECK(hipGetLastError());
@@ -1289,7 +1317,7 @@ TEST_F(Gfx950RaceTest, lds_waw_16_flat_stores_race) {
   ExpectRace(kWawFlatExpectation);
 }
 
-TEST_F(Gfx950RaceTest, lds_waw_17_flat_stores_same_value) {
+TEST_F(Gfx950RaceTest, lds_waw_18_flat_stores_same_value) {
   auto *out = allocFilled<unsigned>(1, 0);
   lds_waw_flat_kernel<false><<<1, 128>>>(out, 7);
   RACE_HIP_CHECK(hipGetLastError());
@@ -2447,6 +2475,44 @@ TEST_F(Gfx950RaceTest, f64_vgpr_waw) {
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectRace(kF64VgprWawExpectation);
+}
+
+// --- Known false positive: VGPR write-after-write of the same value ---
+//
+// The load fetches 7 and v_mov_b32 writes 7 to the same VGPR with no wait in
+// between, so the register holds 7 whichever lands last. The core wait checker
+// reports register write-after-write without comparing values, so this is
+// reported although no result can change. This case documents that; it
+// should expect no race once register checks compare values.
+
+static constexpr RaceExpectation kVgprWawSameValueExpectation{
+    .findings = FindingCount::OneOrMore,
+    .type = "VGPR",
+    .access = "write",
+    .producer = "global_load_dword",
+    .consumer = "v_mov_b32",
+};
+
+__global__ void vgpr_waw_same_value_kernel(const unsigned *src, unsigned *dst) {
+  const unsigned tid = threadIdx.x;
+  unsigned value;
+  asm volatile("global_load_dword %0, %1, off\n"
+               // No s_waitcnt: the load can write the VGPR after the v_mov_b32.
+               "v_mov_b32 %0, 7\n"
+               "s_waitcnt vmcnt(0)\n"
+               : "=&v"(value)
+               : "v"(src + tid)
+               : "memory");
+  dst[tid] = value;
+}
+
+TEST_F(Gfx950RaceTest, vgpr_waw_same_value_race) {
+  auto *dst = alloc<unsigned>(64);
+  vgpr_waw_same_value_kernel<<<1, 64>>>(allocFilled<unsigned>(64, 7), dst);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace(kVgprWawSameValueExpectation);
+  ExpectValues(dst, std::vector<unsigned>(64, 7));
 }
 
 int main(int argc, char **argv) {
