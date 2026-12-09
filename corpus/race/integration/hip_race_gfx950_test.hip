@@ -2529,9 +2529,8 @@ TEST_F(Gfx950RaceTest, lds_waw_todo_atomic_same_value_race) {
 // The load fetches 7 and v_mov_b32 writes 7 to the same VGPR with no wait in
 // between, so the register holds 7 whichever lands last. The core wait checker
 // reports register write-after-write without comparing values, so this is
-// reported although no result can change.
-// TODO(newling): compare the values register writes store, as LDS checks do,
-// then expect no race.
+// reported although no result can change. This is an accepted limitation:
+// register checks are not planned to compare values.
 
 static constexpr RaceExpectation kVgprWawSameValueExpectation{
     .findings = FindingCount::OneOrMore,
