@@ -64,6 +64,7 @@
     "lds_waw_16_loads_differ_race",
     "lds_waw_17_flat_stores_race",
     "lds_waw_18_flat_stores_same_value",
+    "lds_waw_todo_atomic_same_value_race",
     "vgpr_waw_same_value_race",
     "lds_same_wave_order",
     "global_to_lds_buffer",
@@ -133,6 +134,7 @@
     "lds_waw_15_load_same_value",
     "lds_waw_16_loads_differ_race",
     "lds_waw_17_flat_stores_race",
-    "lds_waw_18_flat_stores_same_value"
+    "lds_waw_18_flat_stores_same_value",
+    "lds_waw_todo_atomic_same_value_race"
   ]
 }

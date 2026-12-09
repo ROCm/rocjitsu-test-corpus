@@ -824,6 +824,10 @@ __device__ void atomic_add(unsigned address, unsigned value) {
   asm volatile("ds_add_u32 %0, %1" ::"v"(address), "v"(value) : "memory");
 }
 
+__device__ void atomic_or(unsigned address, unsigned value) {
+  asm volatile("ds_or_b32 %0, %1" ::"v"(address), "v"(value) : "memory");
+}
+
 // A global load that writes LDS directly; its bytes are not known at issue.
 __device__ void load_into_lds(unsigned address, const unsigned *source) {
   unsigned saved_m0;
@@ -2477,13 +2481,57 @@ TEST_F(Gfx950RaceTest, f64_vgpr_waw) {
   ExpectRace(kF64VgprWawExpectation);
 }
 
+// --- Known false positive: an LDS atomic racing a store of the same value ---
+//
+// ds_or_b32 with 0 leaves the dword at 7, and wave 1 stores 7 to it, so the
+// dword holds 7 whatever the order. An atomic reads the dword it updates, so
+// it is unordered with wave 1's store as a read: that read-after-write (or
+// write-after-read) is reported, since those checks do not compare values.
+// The final read would also be reported as a write-after-write, because an
+// atomic's stored bytes are unknown; report de-duplication hides it here.
+// TODO(newling): decide whether read-after-write and write-after-read checks
+// compare values (ROCm/rocm-systems#16604) and handle atomics whose stored bytes can be
+// known, then expect no race. See the atomics follow-up in the race detector
+// notes.
+__global__ void lds_waw_todo_atomic_same_value_kernel(unsigned *out) {
+  if (threadIdx.x % 64)
+    return;
+  if (waw::wave() == 0)
+    waw::store(0, 7);
+  waw::wait_and_barrier();
+  if (waw::wave() == 0)
+    waw::atomic_or(0, 0);
+  else
+    waw::store(0, 7);
+  waw::wait_and_barrier();
+  if (waw::wave() == 0)
+    out[0] = waw::load(0);
+}
+
+static constexpr RaceExpectation kWawTodoAtomicExpectation{
+    .findings = FindingCount::OneOrMore,
+    .type = "LDS",
+    .producer = "ds_",
+    .consumer = "ds_",
+};
+
+TEST_F(Gfx950RaceTest, lds_waw_todo_atomic_same_value_race) {
+  auto *out = allocFilled<unsigned>(1, 0);
+  lds_waw_todo_atomic_same_value_kernel<<<1, 128, waw::kLdsBytes>>>(out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace(kWawTodoAtomicExpectation);
+  ExpectValues(out, std::vector<unsigned>{7});
+}
+
 // --- Known false positive: VGPR write-after-write of the same value ---
 //
 // The load fetches 7 and v_mov_b32 writes 7 to the same VGPR with no wait in
 // between, so the register holds 7 whichever lands last. The core wait checker
 // reports register write-after-write without comparing values, so this is
-// reported although no result can change. This case documents that; it
-// should expect no race once register checks compare values.
+// reported although no result can change.
+// TODO(newling): compare the values register writes store, as LDS checks do,
+// then expect no race.
 
 static constexpr RaceExpectation kVgprWawSameValueExpectation{
     .findings = FindingCount::OneOrMore,
