@@ -831,15 +831,13 @@ TEST_F(Gfx950RaceTest, lds_cross_wave_waw_race) {
   ExpectRace(kLdsCrossWaveWawExpectation);
 }
 
-TEST_F(Gfx950RaceTest, lds_cross_wave_waw_same_value_race) {
+TEST_F(Gfx950RaceTest, lds_cross_wave_waw_same_value) {
   auto *out = allocFilled<unsigned>(1, 0);
   lds_cross_wave_waw_kernel<false><<<1, 128>>>(out, 7);
   RACE_HIP_CHECK(hipGetLastError());
   sync();
-  // This is a false positive: both writes store 7, and the only read follows
-  // a barrier, so write order cannot change the result. TODO: suppress this
-  // report with value-aware WAW filtering and change this to ExpectNoRace().
-  ExpectRace(kLdsCrossWaveWawExpectation);
+  // Both writes store 7, so their order cannot change what the read returns.
+  ExpectNoRace();
   ExpectValues(out, std::vector<unsigned>{7});
 }
 

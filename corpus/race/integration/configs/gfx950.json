@@ -47,7 +47,7 @@
     "lds_cross_wave",
     "lds_cross_wave_race",
     "lds_cross_wave_waw_race",
-    "lds_cross_wave_waw_same_value_race",
+    "lds_cross_wave_waw_same_value",
     "lds_same_wave_order",
     "global_to_lds_buffer",
     "global_to_lds_buffer_race",
@@ -100,6 +100,6 @@
   ],
   "lds_waw_tests": [
     "lds_cross_wave_waw_race",
-    "lds_cross_wave_waw_same_value_race"
+    "lds_cross_wave_waw_same_value"
   ]
 }
