@@ -2489,10 +2489,9 @@ TEST_F(Gfx950RaceTest, f64_vgpr_waw) {
 // write-after-read) is reported, since those checks do not compare values.
 // The final read would also be reported as a write-after-write, because an
 // atomic's stored bytes are unknown; report de-duplication hides it here.
-// TODO(newling): decide whether read-after-write and write-after-read checks
-// compare values (ROCm/rocm-systems#16604) and handle atomics whose stored bytes can be
-// known, then expect no race. See the atomics follow-up in the race detector
-// notes.
+// TODO(newling): ROCm/rocm-systems#18008. Decide whether read-after-write and
+// write-after-read checks compare values, and handle atomics whose stored
+// bytes can be known, then expect no race.
 __global__ void lds_waw_todo_atomic_same_value_kernel(unsigned *out) {
   if (threadIdx.x % 64)
     return;
