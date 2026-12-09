@@ -1043,9 +1043,51 @@ TEST_F(Gfx950RaceTest, lds_waw_08_partial_race) {
   EXPECT_EQ(host[0], 1u);
 }
 
-// Lesson 9. With three waves, every unordered store can land last. Two store
+// Lesson 9. ds_read2st64_b32 reads two dwords 64 dwords apart, here [0] and
+// [64] (byte 256), each lane checked as two ranges. Both waves store 7 to [0]
+// but different values to [64], so only the second range is reported, at
+// byte 256.
+__global__ void lds_waw_09_read2st64_kernel(unsigned *out) {
+  if (threadIdx.x % 64)
+    return;
+  waw::store(0, 7);
+  waw::store(256, waw::wave() + 1);
+  waw::wait_and_barrier();
+  if (waw::wave() == 0) {
+    uint64_t both;
+    asm volatile("ds_read2st64_b32 %0, %1 offset1:1\n"
+                 "s_waitcnt lgkmcnt(0)"
+                 : "=v"(both)
+                 : "v"(0u)
+                 : "memory");
+    out[0] = static_cast<unsigned>(both);
+    out[1] = static_cast<unsigned>(both >> 32);
+  }
+}
+
+static constexpr RaceExpectation kWawRead2st64Expectation{
+    .type = "LDS",
+    .access = "read",
+    .wave = 0,
+    .lane = 0,
+    .producer = "ds_write_b32",
+    .consumer = "ds_read2st64_b32",
+};
+
+TEST_F(Gfx950RaceTest, lds_waw_09_read2st64_race) {
+  auto *out = allocFilled<unsigned>(2, 0);
+  lds_waw_09_read2st64_kernel<<<1, 128, 260>>>(out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace(kWawRead2st64Expectation);
+  std::vector<unsigned> host(2);
+  RACE_HIP_CHECK(hipMemcpy(host.data(), out, sizeof(unsigned) * 2, hipMemcpyDeviceToHost));
+  EXPECT_EQ(host[0], 7u);
+}
+
+// Lesson 10. With three waves, every unordered store can land last. Two store
 // 7 and one stores 8, so the read can still return either value.
-__global__ void lds_waw_09_three_waves_kernel(unsigned *out) {
+__global__ void lds_waw_10_three_waves_kernel(unsigned *out) {
   if (threadIdx.x % 64)
     return;
   waw::store(0, waw::wave() == 2 ? 8 : 7);
@@ -1054,17 +1096,17 @@ __global__ void lds_waw_09_three_waves_kernel(unsigned *out) {
     out[0] = waw::load(0);
 }
 
-TEST_F(Gfx950RaceTest, lds_waw_09_three_waves_race) {
-  lds_waw_09_three_waves_kernel<<<1, 192, waw::kLdsBytes>>>(allocFilled<unsigned>(1, 0));
+TEST_F(Gfx950RaceTest, lds_waw_10_three_waves_race) {
+  lds_waw_10_three_waves_kernel<<<1, 192, waw::kLdsBytes>>>(allocFilled<unsigned>(1, 0));
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectRace(kWawReadExpectation);
 }
 
-// Lesson 10 (schedule A from the review of ROCm/rocm-systems#15952). Each
+// Lesson 11 (schedule A from the review of ROCm/rocm-systems#15952). Each
 // wave's later store replaces its earlier one, so only wave 0's last 8 and
 // wave 1's last 8 can land last. Both store 8: not reported.
-__global__ void lds_waw_10_later_stores_replace_kernel(unsigned *out) {
+__global__ void lds_waw_11_later_stores_replace_kernel(unsigned *out) {
   if (threadIdx.x % 64)
     return;
   if (waw::wave() == 0) {
@@ -1079,20 +1121,20 @@ __global__ void lds_waw_10_later_stores_replace_kernel(unsigned *out) {
     out[0] = waw::load(0);
 }
 
-TEST_F(Gfx950RaceTest, lds_waw_10_later_stores_replace) {
+TEST_F(Gfx950RaceTest, lds_waw_11_later_stores_replace) {
   auto *out = allocFilled<unsigned>(1, 0);
-  lds_waw_10_later_stores_replace_kernel<<<1, 128, waw::kLdsBytes>>>(out);
+  lds_waw_11_later_stores_replace_kernel<<<1, 128, waw::kLdsBytes>>>(out);
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectNoRace();
   ExpectValues(out, std::vector<unsigned>{8});
 }
 
-// Lesson 11 (schedule B from the same review). A read does not decide which
+// Lesson 12 (schedule B from the same review). A read does not decide which
 // store lands last: after wave 1's read, wave 0's 7 can still land after
 // wave 1's final 8, so the final read is reported. Wave 1's own read may also
 // be reported against wave 0's store, depending on which wave runs first.
-__global__ void lds_waw_11_read_does_not_decide_kernel(unsigned *out) {
+__global__ void lds_waw_12_read_does_not_decide_kernel(unsigned *out) {
   if (threadIdx.x % 64)
     return;
   if (waw::wave() == 0) {
@@ -1115,16 +1157,16 @@ static constexpr RaceExpectation kWawFinalReadExpectation{
     .consumer = "ds_read_b32",
 };
 
-TEST_F(Gfx950RaceTest, lds_waw_11_read_does_not_decide_race) {
-  lds_waw_11_read_does_not_decide_kernel<<<1, 128, waw::kLdsBytes>>>(allocFilled<unsigned>(2, 0));
+TEST_F(Gfx950RaceTest, lds_waw_12_read_does_not_decide_race) {
+  lds_waw_12_read_does_not_decide_kernel<<<1, 128, waw::kLdsBytes>>>(allocFilled<unsigned>(2, 0));
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectRace(kWawFinalReadExpectation);
 }
 
-// Lesson 12. Atomics of the same width on the same dword do not race: each
+// Lesson 13. Atomics of the same width on the same dword do not race: each
 // adds to the result of the other. The read returns 2.
-__global__ void lds_waw_12_atomics_kernel(unsigned *out) {
+__global__ void lds_waw_13_atomics_kernel(unsigned *out) {
   if (threadIdx.x % 64)
     return;
   if (waw::wave() == 0)
@@ -1136,18 +1178,18 @@ __global__ void lds_waw_12_atomics_kernel(unsigned *out) {
     out[0] = waw::load(0);
 }
 
-TEST_F(Gfx950RaceTest, lds_waw_12_atomics) {
+TEST_F(Gfx950RaceTest, lds_waw_13_atomics) {
   auto *out = allocFilled<unsigned>(1, 0);
-  lds_waw_12_atomics_kernel<<<1, 128, waw::kLdsBytes>>>(out);
+  lds_waw_13_atomics_kernel<<<1, 128, waw::kLdsBytes>>>(out);
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectNoRace();
   ExpectValues(out, std::vector<unsigned>{2});
 }
 
-// Lesson 13. An atomic reads the bytes it updates, so an atomic ordered after
+// Lesson 14. An atomic reads the bytes it updates, so an atomic ordered after
 // two unordered stores of different values is reported, like a read.
-__global__ void lds_waw_13_atomic_reads_kernel() {
+__global__ void lds_waw_14_atomic_reads_kernel() {
   if (threadIdx.x % 64)
     return;
   waw::store(0, waw::wave() + 1);
@@ -1166,17 +1208,17 @@ static constexpr RaceExpectation kWawAtomicExpectation{
     .consumer = "ds_add_u32",
 };
 
-TEST_F(Gfx950RaceTest, lds_waw_13_atomic_reads_race) {
-  lds_waw_13_atomic_reads_kernel<<<1, 128, waw::kLdsBytes>>>();
+TEST_F(Gfx950RaceTest, lds_waw_14_atomic_reads_race) {
+  lds_waw_14_atomic_reads_kernel<<<1, 128, waw::kLdsBytes>>>();
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectRace(kWawAtomicExpectation);
 }
 
-// Lesson 14. A load into LDS writes bytes the detector does not know when the
+// Lesson 15. A load into LDS writes bytes the detector does not know when the
 // load issues. Here it loads 7 and wave 1 stores 7, but the detector cannot
 // tell the values match, so the read is reported.
-__global__ void lds_waw_14_unknown_value_kernel(const unsigned *source, unsigned *out) {
+__global__ void lds_waw_15_unknown_value_kernel(const unsigned *source, unsigned *out) {
   if (threadIdx.x % 64)
     return;
   if (waw::wave() == 0)
@@ -1196,16 +1238,16 @@ static constexpr RaceExpectation kWawUnknownValueExpectation{
     .consumer = "ds_read_b32",
 };
 
-TEST_F(Gfx950RaceTest, lds_waw_14_unknown_value_race) {
+TEST_F(Gfx950RaceTest, lds_waw_15_unknown_value_race) {
   auto *out = allocFilled<unsigned>(1, 0);
-  lds_waw_14_unknown_value_kernel<<<1, 128, waw::kLdsBytes>>>(allocFilled<unsigned>(1, 7), out);
+  lds_waw_15_unknown_value_kernel<<<1, 128, waw::kLdsBytes>>>(allocFilled<unsigned>(1, 7), out);
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectRace(kWawUnknownValueExpectation);
   ExpectValues(out, std::vector<unsigned>{7});
 }
 
-// Lessons 15 and 16. FLAT stores to LDS follow the same rules as DS stores.
+// Lessons 16 and 17. FLAT stores to LDS follow the same rules as DS stores.
 // Here the compiler emits them for a volatile __shared__ variable.
 template <bool OrderWrites>
 __attribute__((amdgpu_flat_work_group_size(128, 128))) __global__ void
@@ -1231,7 +1273,7 @@ static constexpr RaceExpectation kWawFlatExpectation{
     .consumer = "flat_load_dword",
 };
 
-TEST_F(Gfx950RaceTest, lds_waw_15_flat_stores_race) {
+TEST_F(Gfx950RaceTest, lds_waw_16_flat_stores_race) {
   auto *out = allocFilled<unsigned>(1, 0);
   lds_waw_flat_kernel<true><<<1, 128>>>(out, 8);
   RACE_HIP_CHECK(hipGetLastError());
@@ -1245,7 +1287,7 @@ TEST_F(Gfx950RaceTest, lds_waw_15_flat_stores_race) {
   ExpectRace(kWawFlatExpectation);
 }
 
-TEST_F(Gfx950RaceTest, lds_waw_16_flat_stores_same_value) {
+TEST_F(Gfx950RaceTest, lds_waw_17_flat_stores_same_value) {
   auto *out = allocFilled<unsigned>(1, 0);
   lds_waw_flat_kernel<false><<<1, 128>>>(out, 7);
   RACE_HIP_CHECK(hipGetLastError());
