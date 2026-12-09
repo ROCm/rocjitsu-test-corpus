@@ -796,7 +796,7 @@ TEST_F(Gfx950RaceTest, lds_cross_wave_race) {
 // that can still land last, and reports a read ordered after two or more of
 // them unless they all store the same known value. The lessons build up that
 // rule one step at a time. In each, lane 0 of every wave does the work, on
-// LDS dword 0 (and dword 1), so each lesson reads as a short schedule:
+// one or two LDS dwords, so each lesson reads as a short schedule:
 //
 //   wave 0                     wave 1
 //   ds_write_b32 [0], 1        ds_write_b32 [0], 2
