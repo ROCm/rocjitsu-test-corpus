@@ -1103,9 +1103,11 @@ TEST_F(Gfx950RaceTest, lds_waw_10_three_waves_race) {
   ExpectRace(kWawReadExpectation);
 }
 
-// Lesson 11 (schedule A from the review of ROCm/rocm-systems#15952). Each
-// wave's later store replaces its earlier one, so only wave 0's last 8 and
-// wave 1's last 8 can land last. Both store 8: not reported.
+// Lesson 11 (schedule A from the review of ROCm/rocm-systems#15952, with
+// wave 1's first store changed from 8 to 6). Each wave's later store replaces
+// its earlier one, so only wave 0's last 8 and wave 1's last 8 can land last.
+// Both store 8: not reported. The 7 and the 6 can never be read, so a report
+// naming either would be wrong.
 __global__ void lds_waw_11_later_stores_replace_kernel(unsigned *out) {
   if (threadIdx.x % 64)
     return;
@@ -1113,7 +1115,7 @@ __global__ void lds_waw_11_later_stores_replace_kernel(unsigned *out) {
     waw::store(0, 7);
     waw::store(0, 8);
   } else {
-    waw::store(0, 8);
+    waw::store(0, 6);
     waw::store(0, 8);
   }
   waw::wait_and_barrier();
