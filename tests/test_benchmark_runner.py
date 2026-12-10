@@ -119,7 +119,7 @@ def test_manifest_rejects_unknown_workload(runner_context) -> None:
 def test_manifest_only_variant_forwards_parameters_and_metadata(runner_context) -> None:
     manifest = runner_context.root / "variant.toml"
     manifest.write_text(
-        'name = "custom"\nwarmups = 0\nsamples = 1\ntimeout_seconds = 60\n\n[[cases]]\nid = "copy.small_bf16"\nworkload = "copy"\nsuite = "Custom suite"\nname = "Small BF16 copy"\noperation = "Copy"\ntargets = ["gfx950"]\nthread_policies = ["default"]\nparams = { dtype = "bf16", elements = 12345 }\n',
+        'name = "custom"\nwarmups = 0\nsamples = 1\ntimeout_seconds = 60\n\n[[cases]]\nid = "copy.small_bf16"\nworkload = "copy"\nsuite = "Custom suite"\nname = "Small BF16 copy"\noperation = "Copy"\ntargets = ["gfx950"]\nthread_policies = ["default"]\nplugin_profile = "none"\nparams = { dtype = "bf16", elements = 12345 }\n',
         encoding="utf-8",
     )
     runner_context.suite = runner.load_manifest(manifest)
@@ -1536,7 +1536,8 @@ def test_single_thread_policy_rejects_parallel_native_allocation(
 
 
 @pytest.mark.parametrize(
-    "manifest_name", ["performance-v1", "smoke", "plugin-overhead"]
+    "manifest_name",
+    ["performance-v1", "performance-v2", "performance-v3", "smoke", "plugin-overhead"],
 )
 def test_bundled_case_ids_are_workload_ids(manifest_name):
     suite = runner.load_manifest(
@@ -1676,6 +1677,7 @@ def test_tensile_candidate_command_and_provider(runner_context, tmp_path):
         {"dtype": "bf16"},
         targets=("gfx950",),
         thread_policies=("default",),
+        plugin_profile="none",
     )
     cell = runner.Cell(case, "gfx950", "default")
     command = runner.prepare_command(

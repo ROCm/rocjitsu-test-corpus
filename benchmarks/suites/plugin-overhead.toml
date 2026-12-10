@@ -11,6 +11,7 @@ name = "32 MiB contiguous FP32 copy"
 operation = "Copy"
 targets = ["gfx950", "gfx1250"]
 thread_policies = ["default"]
+plugin_profile = "none"
 params = { elements = 8388608, dtype = "fp32" }
 
 [[cases]]
@@ -21,6 +22,7 @@ name = "Boundary FP16 softmax"
 operation = "Softmax"
 targets = ["gfx950", "gfx1250"]
 thread_policies = ["default"]
+plugin_profile = "none"
 params = { rows = 64, columns = 4097, dtype = "fp16" }
 
 [[cases]]
@@ -31,6 +33,7 @@ name = "Aligned BF16 GEMM"
 operation = "GEMM"
 targets = ["gfx950", "gfx1250"]
 thread_policies = ["default"]
+plugin_profile = "none"
 params = { m = 256, n = 256, k = 512, dtype = "bf16" }
 
 [[cases]]
@@ -41,4 +44,5 @@ name = "GPT-OSS BF16 attention"
 operation = "Attention"
 targets = ["gfx950", "gfx1250"]
 thread_policies = ["default"]
+plugin_profile = "none"
 params = { dtype = "bf16", batch = 1, query_heads = 64, key_value_heads = 8, sequence = 128, window = 128, head_dimension = 64 }

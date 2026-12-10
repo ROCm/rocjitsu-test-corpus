@@ -74,7 +74,7 @@ def test_rdna_provider_registration_and_workload_protocol(
         'name = "provider-probe"\nwarmups = 0\nsamples = 1\ntimeout_seconds = 60\n'
         f'[[cases]]\nid = "example.provider"\nworkload = "{workload}"\n'
         'suite = "Example"\nname = "Provider"\noperation = "Example"\n'
-        'targets = ["gfx1100"]\nthread_policies = ["default"]\n'
+        'targets = ["gfx1100"]\nthread_policies = ["default"]\nplugin_profile = "none"\n'
         'params = { dtype = "fp32" }\n'
     )
     suite = runner.load_manifest(manifest)
