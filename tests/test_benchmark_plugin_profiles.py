@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import json
-import tomllib
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,26 +17,24 @@ from benchmarks import runner
 SUITES = Path(__file__).resolve().parents[1] / "benchmarks/suites"
 
 
-def test_performance_v3_is_v2_plus_race_copies_of_existing_cells() -> None:
-    v2 = tomllib.loads((SUITES / "performance-v2.toml").read_text())
-    v3 = tomllib.loads((SUITES / "performance-v3.toml").read_text())
-    for setting in ("warmups", "samples", "timeout_seconds"):
-        assert v3[setting] == v2[setting]
-    plain, race = v3["cases"][: len(v2["cases"])], v3["cases"][len(v2["cases"]) :]
-    assert plain == v2["cases"]
+def test_performance_v3_adds_race_copies_of_v2_cells() -> None:
+    v2 = runner.load_manifest(SUITES / "performance-v2.toml")
+    v3 = runner.load_manifest(SUITES / "performance-v3.toml")
+    assert v3.cases[: len(v2.cases)] == v2.cases
+    race = v3.cases[len(v2.cases) :]
     assert len(race) == 4
 
-    v2_cases = {case["id"]: case for case in v2["cases"]}
+    v2_cases = {case.id: case for case in v2.cases}
     for case in race:
-        original = v2_cases[case["id"].removesuffix(".race")]
-        assert case["plugin_profile"] == "race"
-        assert case["suite"] == "Race Detector"
-        assert case["thread_policies"] == ["default"]
-        assert len(case["targets"]) == 1 and case["targets"][0] in original["targets"]
+        original = v2_cases[case.id.removesuffix(".race")]
+        assert case.plugin_profile == "race"
+        assert case.suite == "Race Detector"
+        assert case.thread_policies == ("default",)
+        assert len(case.targets) == 1 and case.targets[0] in original.targets
         for field in ("workload", "operation", "params"):
-            assert case[field] == original[field]
+            assert getattr(case, field) == getattr(original, field)
 
-    matrix = runner.select_matrix(runner.load_manifest(SUITES / "performance-v3.toml"))
+    matrix = runner.select_matrix(v3)
     assert len(matrix) == 70
     # Within each target/policy group, plugin cells run after the plain cells.
     for target, policy in {(cell.target, cell.thread_policy) for cell in matrix}:
@@ -52,9 +49,56 @@ def test_performance_v3_is_v2_plus_race_copies_of_existing_cells() -> None:
 def test_unknown_case_plugin_profile_is_rejected(tmp_path: Path) -> None:
     manifest = tmp_path / "invalid.toml"
     manifest.write_text(
-        (SUITES / "smoke.toml").read_text() + '\nplugin_profile = "bogus"\n'
+        (SUITES / "smoke.toml")
+        .read_text()
+        .replace('plugin_profile = "none"', 'plugin_profile = "bogus"')
     )
     with pytest.raises(runner.RunnerError, match="unknown plugin profile 'bogus'"):
+        runner.load_manifest(manifest)
+
+
+def _case(case_id: str) -> str:
+    return (
+        f'[[cases]]\nid = "{case_id}"\nworkload = "copy"\nsuite = "Custom"\n'
+        'name = "Copy"\noperation = "Copy"\ntargets = ["gfx950"]\n'
+        'thread_policies = ["default"]\nplugin_profile = "none"\n'
+        'params = { dtype = "fp32" }\n'
+    )
+
+
+def _manifest(path: Path, name: str, *cases: str, extends: str | None = None) -> Path:
+    header = f'name = "{name}"\nwarmups = 0\nsamples = 1\ntimeout_seconds = 60\n'
+    if extends is not None:
+        header += f'extends = "{extends}"\n'
+    path.write_text(header + "".join(_case(case) for case in cases))
+    return path
+
+
+def test_extends_lists_base_cases_first(tmp_path: Path) -> None:
+    _manifest(tmp_path / "a.toml", "a", "copy.a")
+    _manifest(tmp_path / "b.toml", "b", "copy.b", extends="a.toml")
+    suite = runner.load_manifest(
+        _manifest(tmp_path / "c.toml", "c", "copy.c", extends="b.toml")
+    )
+    assert suite.name == "c"
+    assert [case.id for case in suite.cases] == ["copy.a", "copy.b", "copy.c"]
+
+
+@pytest.mark.parametrize(
+    "base,cases,match",
+    [
+        ("base.toml", ("copy.base",), "duplicate case ID 'copy.base'"),
+        ("self.toml", ("copy.new",), "extends cycle"),
+        ("../base.toml", ("copy.new",), "same directory"),
+        ("missing.toml", ("copy.new",), "cannot read manifest"),
+    ],
+)
+def test_extends_rejects_invalid_bases(
+    tmp_path: Path, base: str, cases: tuple[str, ...], match: str
+) -> None:
+    _manifest(tmp_path / "base.toml", "base", "copy.base")
+    manifest = _manifest(tmp_path / "self.toml", "self", *cases, extends=base)
+    with pytest.raises(runner.RunnerError, match=match):
         runner.load_manifest(manifest)
 
 

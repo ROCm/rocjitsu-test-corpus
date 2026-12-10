@@ -121,10 +121,10 @@ class Case:
     params: dict[str, Any]
     targets: tuple[str, ...]
     thread_policies: tuple[str, ...]
+    plugin_profile: str
     thread_policy_overrides: Mapping[str, tuple[str, ...]] = dataclasses.field(
         default_factory=dict
     )
-    plugin_profile: str = "none"
 
     def supports(self, target: str, policy: str) -> bool:
         """Whether this target supports a policy after replacing its defaults."""
@@ -217,42 +217,66 @@ def _resolve_sampling(
     )
 
 
-def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Suite:
-    """Read and validate the intentionally small suite manifest."""
-
-    manifest = Path(path).expanduser().resolve()
+def _read_manifest(manifest: Path) -> dict[str, Any]:
     try:
         value = tomllib.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise RunnerError(f"cannot read manifest {manifest}: {error}") from error
     fields = set(value)
-    if fields != MANIFEST_FIELDS:
-        missing = sorted(MANIFEST_FIELDS - fields)
-        extra = sorted(fields - MANIFEST_FIELDS)
+    missing = sorted(MANIFEST_FIELDS - fields)
+    extra = sorted(fields - MANIFEST_FIELDS - {"extends"})
+    if missing or extra:
         raise RunnerError(f"manifest fields differ: missing={missing}, extra={extra}")
+    return value
+
+
+def _manifest_cases(manifest: Path, value: Mapping[str, Any]) -> list[Any]:
+    """Return the cases of every manifest this one extends, then its own."""
+
+    cases: list[Any] = []
+    chain: list[Path] = []
+    while True:
+        own = value["cases"]
+        if not isinstance(own, list) or not own:
+            raise RunnerError("cases must be a non-empty array of tables")
+        cases = own + cases
+        chain.append(manifest)
+        if "extends" not in value:
+            return cases
+        base = value["extends"]
+        if not isinstance(base, str) or Path(base).name != base or not base.endswith(".toml"):
+            raise RunnerError("extends must name a manifest file in the same directory")
+        manifest = manifest.with_name(base)
+        if manifest in chain:
+            raise RunnerError(f"manifest extends cycle through {base}")
+        value = _read_manifest(manifest)
+
+
+def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Suite:
+    """Read and validate the intentionally small suite manifest."""
+
+    manifest = Path(path).expanduser().resolve()
+    value = _read_manifest(manifest)
     name = value["name"]
     if not isinstance(name, str) or not name:
         raise RunnerError("name must be a non-empty string")
 
-    raw_cases = value["cases"]
-    if not isinstance(raw_cases, list) or not raw_cases:
-        raise RunnerError("cases must be a non-empty array of tables")
+    raw_cases = _manifest_cases(manifest, value)
     cases = []
     ids = set()
     case_fields = {
         "id", "workload", "suite", "name", "operation", "params",
-        "targets", "thread_policies",
+        "targets", "thread_policies", "plugin_profile",
     }
-    optional_case_fields = {"thread_policy_overrides", "plugin_profile"}
     for entry in raw_cases:
         if (
             not isinstance(entry, dict)
             or not case_fields <= set(entry)
-            or set(entry) - case_fields - optional_case_fields
+            or set(entry) - case_fields - {"thread_policy_overrides"}
         ):
             raise RunnerError(
                 "each case must contain id, workload, suite, name, operation, "
-                "params, targets, thread_policies"
+                "params, targets, thread_policies, plugin_profile"
             )
         for field in ("id", "workload", "suite", "name", "operation"):
             if not isinstance(entry[field], str) or not entry[field].strip():
@@ -295,7 +319,7 @@ def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Suite:
                 except RunnerError as error:
                     raise RunnerError(f"{field}: {error}") from error
         entry["thread_policy_overrides"] = overrides
-        if entry.get("plugin_profile", "none") not in PLUGIN_PROFILES:
+        if entry["plugin_profile"] not in PLUGIN_PROFILES:
             raise RunnerError(f"unknown plugin profile {entry['plugin_profile']!r}")
         cases.append(Case(**entry))
     timeout = value["timeout_seconds"]
