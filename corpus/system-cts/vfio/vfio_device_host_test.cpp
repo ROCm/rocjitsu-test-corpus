@@ -2562,7 +2562,7 @@ namespace {
 // ordinary test suite. The target and bus identity come from the gfx1250
 // profile; the one-XCD topology is sufficient for direct PCI transport tests.
 std::string compact_vfio_server_config(uint32_t gpu_count) {
-  return std::string(R"({"num_threads":1,"cpu_dispatch_threads":)") + std::to_string(gpu_count) +
+  return std::string(R"({"config_version":1,"num_threads":1,"cpu_dispatch_threads":)") + std::to_string(gpu_count) +
          R"(,"async_helper_threads":0,
     "exec_mode":"functional",
     "vm":{"arch":"cdna5","target":"gfx1250","gpu":{"num_gpus":)" +
