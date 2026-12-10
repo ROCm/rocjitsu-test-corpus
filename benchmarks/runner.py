@@ -86,12 +86,52 @@ WORKLOADS = {
     "deepseek_weight_dequant",
 } | set(WORKLOAD_ADAPTERS)
 WORKLOAD_FIELDS = {"schema", "case", "target", "provider", "parameters", "timings_ns"}
-PLUGIN_PROFILES: dict[str, tuple[str, ...]] = {
-    "none": (),
-    "logging": ("logging",),
-    "race": ("race",),
-    "throughput": ("throughput",),
+
+
+@dataclasses.dataclass(frozen=True)
+class PluginProfileSpec:
+    plugins: tuple[str, ...]
+    display_label: str | None = None
+    suite_name: str | None = None
+    id_suffix: str | None = None
+    config_overrides: Mapping[str, Any] = dataclasses.field(default_factory=dict)
+
+
+PLUGIN_PROFILE_SPECS: dict[str, PluginProfileSpec] = {
+    "none": PluginProfileSpec(plugins=()),
+    "logging": PluginProfileSpec(
+        plugins=("logging",),
+        display_label="logging plugin",
+        suite_name="Logging Plugin",
+        id_suffix="logging",
+    ),
+    "race": PluginProfileSpec(
+        plugins=("race",),
+        display_label="race detector",
+        suite_name="Race Detector",
+        id_suffix="race",
+        config_overrides={"wait_checking": "on"},
+    ),
+    "throughput": PluginProfileSpec(
+        plugins=("throughput",),
+        display_label="throughput plugin",
+        suite_name="Throughput Plugin",
+        id_suffix="throughput",
+    ),
 }
+PLUGIN_PROFILES: dict[str, tuple[str, ...]] = {
+    name: spec.plugins for name, spec in PLUGIN_PROFILE_SPECS.items()
+}
+PLUGIN_PROFILE_ORDER: tuple[str, ...] = tuple(PLUGIN_PROFILE_SPECS)
+
+
+def _cell_id(case_id: str, plugin_profile: str) -> str:
+    if plugin_profile == "none":
+        return case_id
+    spec = PLUGIN_PROFILE_SPECS[plugin_profile]
+    if not spec.id_suffix:
+        return case_id
+    return f"{case_id}.{spec.id_suffix}"
 
 
 def _workload_adapter(workload: str) -> tuple[str, str]:
@@ -124,12 +164,30 @@ class Case:
     thread_policy_overrides: Mapping[str, tuple[str, ...]] = dataclasses.field(
         default_factory=dict
     )
+    plugin_profiles: tuple[str, ...] = ("none",)
+    plugin_profile_overrides: Mapping[str, Mapping[str, tuple[str, ...]]] = (
+        dataclasses.field(default_factory=dict)
+    )
 
-    def supports(self, target: str, policy: str) -> bool:
-        """Whether this target supports a policy after replacing its defaults."""
-        return target in self.targets and policy in self.thread_policy_overrides.get(
-            target, self.thread_policies
+    def supported_plugin_profiles(self, target: str, policy: str) -> tuple[str, ...]:
+        """Return plugin profiles enabled for a supported (target, policy) pair."""
+        if not (
+            target in self.targets
+            and policy in self.thread_policy_overrides.get(target, self.thread_policies)
+        ):
+            return ()
+        return self.plugin_profile_overrides.get(target, {}).get(
+            policy, self.plugin_profiles
         )
+
+    def supports(
+        self, target: str, policy: str, plugin_profile: str | None = None
+    ) -> bool:
+        """Whether this target supports a policy after replacing its defaults."""
+        profiles = self.supported_plugin_profiles(target, policy)
+        if not profiles:
+            return False
+        return True if plugin_profile is None else plugin_profile in profiles
 
 
 @dataclasses.dataclass(frozen=True)
@@ -147,10 +205,27 @@ class Cell:
     definition: Case
     target: str
     thread_policy: str
+    plugin_profile: str = "none"
 
     @property
     def case(self) -> str:
-        return self.definition.id
+        return _cell_id(self.definition.id, self.plugin_profile)
+
+    @property
+    def suite(self) -> str:
+        if self.plugin_profile == "none":
+            return self.definition.suite
+        spec = PLUGIN_PROFILE_SPECS[self.plugin_profile]
+        return spec.suite_name or self.definition.suite
+
+    @property
+    def name(self) -> str:
+        if self.plugin_profile == "none":
+            return self.definition.name
+        spec = PLUGIN_PROFILE_SPECS[self.plugin_profile]
+        if spec.display_label:
+            return f"{self.definition.name} ({spec.display_label})"
+        return self.definition.name
 
 
 @dataclasses.dataclass(frozen=True)
@@ -200,6 +275,12 @@ def _thread_policy(value: Any) -> Literal["default", "single"]:
     return value
 
 
+def _plugin_profile(value: Any) -> str:
+    if not isinstance(value, str) or value not in PLUGIN_PROFILE_SPECS:
+        raise RunnerError(f"unknown plugin profile {value!r}")
+    return value
+
+
 def _resolve_sampling(
     suite: Suite,
     warmups: int | None,
@@ -238,15 +319,21 @@ def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Suite:
         raise RunnerError("cases must be a non-empty array of tables")
     cases = []
     ids = set()
+    emitted_ids: set[str] = set()
     case_fields = {
         "id", "workload", "suite", "name", "operation", "params",
         "targets", "thread_policies",
+    }
+    optional_case_fields = {
+        "thread_policy_overrides",
+        "plugin_profiles",
+        "plugin_profile_overrides",
     }
     for entry in raw_cases:
         if (
             not isinstance(entry, dict)
             or not case_fields <= set(entry)
-            or set(entry) - case_fields - {"thread_policy_overrides"}
+            or set(entry) - case_fields - optional_case_fields
         ):
             raise RunnerError(
                 "each case must contain id, workload, suite, name, operation, "
@@ -293,7 +380,59 @@ def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Suite:
                 except RunnerError as error:
                     raise RunnerError(f"{field}: {error}") from error
         entry["thread_policy_overrides"] = overrides
-        cases.append(Case(**entry))
+        if "plugin_profiles" in entry:
+            entry["plugin_profiles"] = _string_list(
+                entry["plugin_profiles"], "plugin_profiles"
+            )
+            for profile in entry["plugin_profiles"]:
+                _plugin_profile(profile)
+        else:
+            entry["plugin_profiles"] = ("none",)
+        raw_plugin_overrides = entry.get("plugin_profile_overrides", {})
+        if not isinstance(raw_plugin_overrides, dict):
+            raise RunnerError("plugin_profile_overrides must be a table")
+        plugin_overrides: dict[str, dict[str, tuple[str, ...]]] = {}
+        for target, policy_map in raw_plugin_overrides.items():
+            target_field = f"plugin_profile_overrides[{target!r}]"
+            if target not in entry["targets"]:
+                raise RunnerError(f"{target_field} must name a declared case target")
+            if not isinstance(policy_map, dict) or not policy_map:
+                raise RunnerError(
+                    f"{target_field} must be a non-empty table mapping thread policies to plugin profiles"
+                )
+            supported_policies = overrides.get(target, entry["thread_policies"])
+            target_overrides: dict[str, tuple[str, ...]] = {}
+            for policy, profiles in policy_map.items():
+                policy_field = f"{target_field}[{policy!r}]"
+                try:
+                    _thread_policy(policy)
+                except RunnerError as error:
+                    raise RunnerError(f"{policy_field}: {error}") from error
+                if policy not in supported_policies:
+                    raise RunnerError(
+                        f"{policy_field} must name a supported thread policy for {target}"
+                    )
+                validated_profiles = _string_list(profiles, policy_field)
+                for profile in validated_profiles:
+                    try:
+                        _plugin_profile(profile)
+                    except RunnerError as error:
+                        raise RunnerError(f"{policy_field}: {error}") from error
+                target_overrides[policy] = validated_profiles
+            plugin_overrides[target] = target_overrides
+        entry["plugin_profile_overrides"] = plugin_overrides
+        case = Case(**entry)
+        case_emitted_ids = {
+            _cell_id(case.id, profile)
+            for target in case.targets
+            for policy in case.thread_policy_overrides.get(target, case.thread_policies)
+            for profile in case.supported_plugin_profiles(target, policy)
+        }
+        collisions = sorted(emitted_ids & case_emitted_ids)
+        if collisions:
+            raise RunnerError(f"duplicate emitted case ID {collisions[0]!r}")
+        emitted_ids.update(case_emitted_ids)
+        cases.append(case)
     timeout = value["timeout_seconds"]
     if (
         isinstance(timeout, bool)
@@ -318,17 +457,35 @@ def select_matrix(
     targets: Sequence[str] = (),
     cases: Sequence[str] = (),
     thread_policies: Sequence[str] = THREAD_POLICIES,
+    plugin_profiles: Sequence[str] | None = None,
 ) -> tuple[Cell, ...]:
     """Select target/policy groups, retaining case order within each group."""
     for policy in thread_policies:
         _thread_policy(policy)
     if not thread_policies or len(set(thread_policies)) != len(thread_policies):
         raise RunnerError("thread_policy selection must be non-empty without duplicates")
+    if plugin_profiles is not None:
+        for profile in plugin_profiles:
+            _plugin_profile(profile)
+        if not plugin_profiles or len(set(plugin_profiles)) != len(plugin_profiles):
+            raise RunnerError(
+                "plugin_profile selection must be non-empty without duplicates"
+            )
+        chosen_profiles = set(plugin_profiles)
+    else:
+        chosen_profiles = set(PLUGIN_PROFILE_ORDER)
 
     requested_targets = set(targets)
     requested_cases = set(cases)
     unknown_targets = sorted(requested_targets - set(suite.targets))
-    unknown_cases = sorted(requested_cases - {case.id for case in suite.cases})
+    known_case_ids = {case.id for case in suite.cases} | {
+        _cell_id(case.id, profile)
+        for case in suite.cases
+        for target in case.targets
+        for policy in case.thread_policy_overrides.get(target, case.thread_policies)
+        for profile in case.supported_plugin_profiles(target, policy)
+    }
+    unknown_cases = sorted(requested_cases - known_case_ids)
     if unknown_targets:
         raise RunnerError(f"selected targets are not in the suite: {unknown_targets}")
     if unknown_cases:
@@ -338,18 +495,20 @@ def select_matrix(
         for target in suite.targets
         if not requested_targets or target in requested_targets
     )
-    chosen_cases = tuple(
-        case
-        for case in suite.cases
-        if not requested_cases or case.id in requested_cases
-    )
     matrix = tuple(
-        Cell(case, target, policy)
+        Cell(case, target, policy, profile)
         for target in chosen_targets
         for policy in THREAD_POLICIES
         if policy in thread_policies
-        for case in chosen_cases
-        if case.supports(target, policy)
+        for profile in PLUGIN_PROFILE_ORDER
+        if profile in chosen_profiles
+        for case in suite.cases
+        if case.supports(target, policy, profile)
+        and (
+            not requested_cases
+            or case.id in requested_cases
+            or _cell_id(case.id, profile) in requested_cases
+        )
     )
     if not matrix:
         raise RunnerError(
@@ -413,6 +572,16 @@ def prepare_command(
 ) -> PreparedCommand:
     """Construct one shell-free rocjitsu workload command."""
 
+    if cell.plugin_profile != "none":
+        if plugin_profile != "none" and plugin_profile != cell.plugin_profile:
+            raise RunnerError(
+                f"cell {cell.case} declares plugin profile {cell.plugin_profile!r}, "
+                f"cannot override with {plugin_profile!r}"
+            )
+        effective_profile = cell.plugin_profile
+    else:
+        effective_profile = plugin_profile
+
     output_root = Path(output).expanduser().resolve()
     workload_path = (
         output_root / cell.target / cell.thread_policy / "cases" / cell.case
@@ -421,7 +590,7 @@ def prepare_command(
     config_path, plugin_reports = _materialize_config(
         output_root,
         cell,
-        plugin_profile,
+        effective_profile,
         configuration=target.configuration,
     )
     payload = (
@@ -486,6 +655,7 @@ def validate_build(
     *,
     rocjitsu_source_dir: str | Path,
     plugin_profile: str = "none",
+    plugin_profiles: Sequence[str] = (),
 ) -> None:
     """Require a Release build and every file needed by the selected matrix."""
 
@@ -527,11 +697,17 @@ def validate_build(
     # only configures optional rocjitsu tests, not its host compiler or runtime.
     _installed_rocm_path()
     _require_file(WORKLOAD_ROOT / "triton" / "workloads.py", "Triton workload")
-    try:
-        plugins = PLUGIN_PROFILES[plugin_profile]
-    except KeyError as error:
-        raise RunnerError(f"unknown plugin profile {plugin_profile!r}") from error
-    for plugin in plugins:
+    profiles_to_check = tuple(dict.fromkeys((plugin_profile, *plugin_profiles)))
+    required_plugins: list[str] = []
+    for profile in profiles_to_check:
+        try:
+            plugins = PLUGIN_PROFILES[profile]
+        except KeyError as error:
+            raise RunnerError(f"unknown plugin profile {profile!r}") from error
+        for plugin in plugins:
+            if plugin not in required_plugins:
+                required_plugins.append(plugin)
+    for plugin in required_plugins:
         _require_file(
             build / f"librocjitsu_plugin_{plugin}.so",
             f"{plugin} plugin",
@@ -648,12 +824,12 @@ def _materialize_config(
     configuration: Mapping[str, Any],
 ) -> tuple[Path, dict[str, Path]]:
     try:
-        plugins = PLUGIN_PROFILES[plugin_profile]
+        spec = PLUGIN_PROFILE_SPECS[plugin_profile]
     except KeyError as error:
         raise RunnerError(f"unknown plugin profile {plugin_profile!r}") from error
+    plugins = spec.plugins
     value = dict(configuration)
-    if "race" in plugins:
-        value["wait_checking"] = "on"
+    value.update(spec.config_overrides)
 
     cell_dir = output_root / cell.target / cell.thread_policy / "cases" / cell.case
     cell_dir.mkdir(parents=True, exist_ok=True)
@@ -661,6 +837,7 @@ def _materialize_config(
     if plugins:
         sink_dir = cell_dir / "plugins"
         sink_dir.mkdir()
+        value["require_all_plugins"] = True
         value["plugins"] = {plugin: {} for plugin in plugins}
         value["sinks"] = {"types": ["file"], "dir": str(sink_dir)}
         reports = {plugin: sink_dir / f"{plugin}.log" for plugin in plugins}
@@ -860,10 +1037,10 @@ def _run_command(
 
 def _failed_test(cell: Cell, error: str) -> dict[str, Any]:
     metadata = cell.definition
-    return {
+    record: dict[str, Any] = {
         "id": cell.case,
-        "suite": metadata.suite,
-        "name": metadata.name,
+        "suite": cell.suite,
+        "name": cell.name,
         "target": cell.target,
         "operation": metadata.operation,
         "thread_policy": cell.thread_policy,
@@ -873,6 +1050,9 @@ def _failed_test(cell: Cell, error: str) -> dict[str, Any]:
         "exit_code": None,
         "error": error,
     }
+    if cell.plugin_profile != "none":
+        record["plugin_profile"] = cell.plugin_profile
+    return record
 
 
 def run_suite(
@@ -898,10 +1078,17 @@ def run_suite(
         raise RunnerError("duplicate execution matrix identity")
     for cell in matrix:
         _thread_policy(cell.thread_policy)
+        _plugin_profile(cell.plugin_profile)
         if cell.definition not in suite.cases or not cell.definition.supports(
-            cell.target, cell.thread_policy
+            cell.target, cell.thread_policy, cell.plugin_profile
         ):
             raise RunnerError("execution matrix contains unsupported combination")
+    _plugin_profile(plugin_profile)
+    has_manifest_plugins = any(cell.plugin_profile != "none" for cell in matrix)
+    if has_manifest_plugins and plugin_profile != "none":
+        raise RunnerError(
+            "cannot combine suite-wide --plugin-profile with manifest per-case plugin profiles"
+        )
     groups = tuple(dict.fromkeys((cell.target, cell.thread_policy) for cell in matrix))
     matrix = tuple(
         cell for group in groups for cell in matrix
@@ -915,7 +1102,10 @@ def run_suite(
     source_dir = Path(rocjitsu_source_dir).expanduser().resolve()
     wrapper = parse_run_wrapper(run_wrapper)
     validate_build(
-        build, rocjitsu_source_dir=source_dir, plugin_profile=plugin_profile
+        build,
+        rocjitsu_source_dir=source_dir,
+        plugin_profile=plugin_profile,
+        plugin_profiles=tuple(dict.fromkeys(cell.plugin_profile for cell in matrix)),
     )
     targets = tuple(dict.fromkeys(cell.target for cell in matrix))
     missing = sorted(set(targets) - set(target_configs))
@@ -939,11 +1129,20 @@ def run_suite(
             for target, policy in groups
         }
         total_cells = len(matrix)
+        effective_profiles = tuple(
+            dict.fromkeys(
+                cell.plugin_profile if cell.plugin_profile != "none" else plugin_profile
+                for cell in matrix
+            )
+        )
+        suite_plugin_label = (
+            effective_profiles[0] if len(effective_profiles) == 1 else "per-case"
+        )
         _progress(
             progress,
             f"START suite={suite.name} cells={total_cells} "
             f"warmups={selected_warmups} samples={selected_samples} "
-            f"plugin={plugin_profile}",
+            f"plugin={suite_plugin_label}",
         )
         summary = {
             "warmups": selected_warmups,
@@ -1003,11 +1202,19 @@ def run_suite(
         for position, cell in enumerate(matrix, start=1):
             cell_started = time.monotonic()
             provider = _workload_adapter(cell.definition.workload)[0]
+            effective_profile = (
+                cell.plugin_profile if cell.plugin_profile != "none" else plugin_profile
+            )
+            plugin_detail = (
+                f" plugin={effective_profile}"
+                if suite_plugin_label == "per-case" and effective_profile != "none"
+                else ""
+            )
             _progress(
                 progress,
                 f"START [{position}/{total_cells}] case={cell.case} "
                 f"target={cell.target} thread_policy={cell.thread_policy} "
-                f"provider={provider} "
+                f"provider={provider}{plugin_detail} "
                 f"timeout_seconds={suite.timeout_seconds:g}",
             )
             command = prepare_command(
@@ -1017,7 +1224,7 @@ def run_suite(
                 target=target_metadata[cell.target, cell.thread_policy],
                 warmups=selected_warmups,
                 samples=selected_samples,
-                plugin_profile=plugin_profile,
+                plugin_profile=effective_profile,
             )
             cell_dir = command.workload_path.parent
             (output_path / "cache" / "triton" / cell.target).mkdir(

@@ -166,6 +166,25 @@ Keep performance-v1 unchanged for historical reproduction. The expanded recipe
 has a distinct benchmark-set identity; it does not change the raw-run schema.
 Publishing a filtered local qualification run as the complete recipe is invalid.
 
+## Race-plugin performance-v3
+
+`benchmarks/suites/performance-v3.toml` preserves all 66 `performance-v2` cells
+unchanged and adds four `default`-policy cells executed with the `race` plugin
+enabled (`wait_checking = "on"` and `require_all_plugins = true`):
+`tensile.bf16_streamk_4096x4096x4096` (`gfx950`),
+`tensile.bf16_subtile_4096x4096x4096` and `triton.persistent_1024x4096x4096`
+(`gfx1250`), and `full_tensile.valu_3072x2048x1024` (`gfx1201`), for 70 cells
+total. Keep `performance-v1` and `performance-v2` unchanged.
+
+Cases may opt into plugin profiles with an optional `plugin_profiles` list
+(default `["none"]`) and/or a targeted `plugin_profile_overrides` table mapping
+`target -> thread_policy -> [profiles]` to avoid multiplying across unrelated
+targets or thread policies. Non-`"none"` manifest profiles emit distinct
+suffixed result IDs (`<id>.<profile>`), dedicated suite names (for example
+`Race Detector`), and an optional `plugin_profile` field on the result entry.
+Suite-wide `--plugin-profile` cannot be combined with a manifest that declares
+per-case plugin profiles.
+
 ## Measurement and dependencies
 
 TensileLite cases require `TENSILE_CANDIDATE_ARTIFACTS` to point to generated
