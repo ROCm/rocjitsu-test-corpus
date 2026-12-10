@@ -91,6 +91,12 @@ numbers, not strings.
   `operation` and `thread_policy` are present even on failed/timeout results.
   `operation` is metadata, not identity. `problem` preserves the manifest's
   parameter names and values, including `dtype`.
+- **Optional per-case plugin profiles.** When a manifest declares a non-`"none"`
+  plugin profile on a case (for example `"race"` in `performance-v3.toml`), the
+  emitted result carries a distinct profile-suffixed `id` (such as
+  `<base-id>.race`), a profile-specific `suite` and display `name`, and an
+  optional `"plugin_profile"` string field naming the profile. Results with the
+  `"none"` profile omit `"plugin_profile"` and preserve their base identity.
 - **Timings are in seconds.** `timing_results_s` contains accepted samples in
   execution order, excluding warmups. For example, `[0.012]` means one 12 ms
   sample. `wall_time_s` is elapsed time for the whole run, including setup and
