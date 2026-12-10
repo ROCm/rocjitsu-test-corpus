@@ -12247,7 +12247,9 @@ v_cvt_f64_i32_e64 v[18:19], v1
 v_cvt_f32_f64_e64 v20, v[8:9]
 v_cvt_u32_f64_e64 v21, v[8:9]
 v_cvt_f64_u32_e64 v[22:23], v1
-v_cvt_pk_f32_fp8_e64 v[24:25], v1
+; gfx950 hardware traps on the VOP3 encoding of this conversion. Use the VOP1
+; encoding for this unmodified operand.
+v_cvt_pk_f32_fp8_e32 v[24:25], v1
 v_trunc_f64_e64 v[28:29], v[8:9]
 v_ceil_f64_e64 v[30:31], v[8:9]
 checkpoint 311
@@ -52806,6 +52808,7 @@ s_nop 7
 s_mov_b64 exec, -1
 checkpoint 911
 
+; gfx950 also traps on the VOP3 form of V_CVT_PK_F32_BF8.
 ; Checkpoint 912: cvt_pk_f32_bf8_e64_modes
 clear_results
 s_mov_b64 exec, -1
@@ -52827,7 +52830,7 @@ v_mov_b32 v12, v6
 v_mov_b32 v13, v4
 v_mov_b32 v16, 0xa5a5a5a5
 v_mov_b32 v17, 0xa5a5a5a5
-v_cvt_pk_f32_bf8_e64 v[16:17], s20
+v_cvt_pk_f32_bf8_e32 v[16:17], s20
 s_nop 7
 s_mov_b64 exec, -1
 s_mov_b64 exec, -1
@@ -52851,7 +52854,7 @@ v_mov_b32 v20, 0xa5a5a5a5
 v_mov_b32 v21, 0xa5a5a5a5
 s_mov_b32 exec_lo, 0xa5a55a5a
 s_mov_b32 exec_hi, 0x5a5aa5a5
-v_cvt_pk_f32_bf8_e64 v[20:21], s20
+v_cvt_pk_f32_bf8_e32 v[20:21], s20
 s_nop 7
 s_mov_b64 exec, -1
 s_mov_b64 exec, -1
@@ -52874,7 +52877,7 @@ v_mov_b32 v13, v4
 v_mov_b32 v24, 0xa5a5a5a5
 v_mov_b32 v25, 0xa5a5a5a5
 s_mov_b64 exec, 0
-v_cvt_pk_f32_bf8_e64 v[24:25], s20
+v_cvt_pk_f32_bf8_e32 v[24:25], s20
 s_nop 7
 s_mov_b64 exec, -1
 checkpoint 912
@@ -54330,6 +54333,8 @@ v_dot8_i32_i4 v20, s22, v2, v0
 region_end 962
 checkpoint 946
 
+; Use system-scope vector readback after scalar writeback so these checks do
+; not depend on vector cache residency.
 ; Checkpoint 947: s_store_dword
 clear_results
 s_mov_b64 exec, -1
@@ -54359,7 +54364,7 @@ s_store_dword s32, s[14:15], 0
 s_waitcnt 0
 s_dcache_wb
 s_waitcnt 0
-global_load_dwordx4 v[16:19], v53, s[14:15]
+global_load_dwordx4 v[16:19], v53, s[14:15] sc0 sc1
 s_waitcnt 0
 checkpoint 947
 
@@ -54392,7 +54397,7 @@ s_store_dwordx2 s[32:33], s[14:15], 0
 s_waitcnt 0
 s_dcache_wb
 s_waitcnt 0
-global_load_dwordx4 v[16:19], v53, s[14:15]
+global_load_dwordx4 v[16:19], v53, s[14:15] sc0 sc1
 s_waitcnt 0
 checkpoint 948
 
@@ -54425,7 +54430,7 @@ s_store_dwordx4 s[32:35], s[14:15], 0
 s_waitcnt 0
 s_dcache_wb
 s_waitcnt 0
-global_load_dwordx4 v[16:19], v53, s[14:15]
+global_load_dwordx4 v[16:19], v53, s[14:15] sc0 sc1
 s_waitcnt 0
 checkpoint 949
 
@@ -54458,7 +54463,7 @@ s_buffer_store_dword s32, s[24:27], 0
 s_waitcnt 0
 s_dcache_wb
 s_waitcnt 0
-global_load_dwordx4 v[16:19], v53, s[14:15]
+global_load_dwordx4 v[16:19], v53, s[14:15] sc0 sc1
 s_waitcnt 0
 checkpoint 950
 
@@ -54491,7 +54496,7 @@ s_buffer_store_dwordx2 s[32:33], s[24:27], 0
 s_waitcnt 0
 s_dcache_wb
 s_waitcnt 0
-global_load_dwordx4 v[16:19], v53, s[14:15]
+global_load_dwordx4 v[16:19], v53, s[14:15] sc0 sc1
 s_waitcnt 0
 checkpoint 951
 
@@ -54524,7 +54529,7 @@ s_buffer_store_dwordx4 s[32:35], s[24:27], 0
 s_waitcnt 0
 s_dcache_wb
 s_waitcnt 0
-global_load_dwordx4 v[16:19], v53, s[14:15]
+global_load_dwordx4 v[16:19], v53, s[14:15] sc0 sc1
 s_waitcnt 0
 checkpoint 952
 
