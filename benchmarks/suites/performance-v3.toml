@@ -32,7 +32,6 @@ operation = "GEMM"
 targets = ["gfx950", "gfx1250", "gfx1100", "gfx1201"]
 thread_policies = ["default", "single"]
 thread_policy_overrides = { gfx1100 = ["default"], gfx1201 = ["default"] }
-plugin_profile_overrides = { gfx1250 = { default = ["none", "race"] } }
 params = { dtype = "fp16", rows = 1024, columns = 4096, reduction = 4096 }
 
 [[cases]]
@@ -94,7 +93,6 @@ name = "BF16 Stream-K 4096x4096x4096"
 operation = "GEMM"
 targets = ["gfx950"]
 thread_policies = ["default", "single"]
-plugin_profile_overrides = { gfx950 = { default = ["none", "race"] } }
 params = { dtype = "bf16", variant = "bf16_streamk", m = 4096, n = 4096, k = 4096 }
 
 [[cases]]
@@ -105,7 +103,6 @@ name = "BF16 subtile 4096x4096x4096"
 operation = "GEMM"
 targets = ["gfx1250"]
 thread_policies = ["default", "single"]
-plugin_profile_overrides = { gfx1250 = { default = ["none", "race"] } }
 params = { dtype = "bf16", variant = "bf16_subtile", m = 4096, n = 4096, k = 4096 }
 
 [[cases]]
@@ -260,7 +257,6 @@ name = "FP32 VALU GEMM"
 operation = "GEMM"
 targets = ["gfx1100", "gfx1201"]
 thread_policies = ["default"]
-plugin_profile_overrides = { gfx1201 = { default = ["none", "race"] } }
 params = { variant = "valu", dtype = "fp32", m = 3072, n = 2048, k = 1024, beta = 0 }
 
 [[cases]]
@@ -322,3 +318,49 @@ operation = "Quantized embedding gather"
 targets = ["gfx1100", "gfx1201"]
 thread_policies = ["default"]
 params = { dtype = "fp32", k = 4096, rows = 1024, tokens = 4096 }
+
+# Race-detector cells: fast default-policy workloads, one per provider family
+# and architecture generation. Ordered last so they reuse warm compile caches.
+[[cases]]
+id = "tensile.bf16_streamk_4096x4096x4096.race"
+workload = "tensile_candidate"
+suite = "Race Detector"
+name = "BF16 Stream-K 4096x4096x4096, race detector"
+operation = "GEMM"
+targets = ["gfx950"]
+thread_policies = ["default"]
+plugin_profile = "race"
+params = { dtype = "bf16", variant = "bf16_streamk", m = 4096, n = 4096, k = 4096 }
+
+[[cases]]
+id = "tensile.bf16_subtile_4096x4096x4096.race"
+workload = "tensile_candidate"
+suite = "Race Detector"
+name = "BF16 subtile 4096x4096x4096, race detector"
+operation = "GEMM"
+targets = ["gfx1250"]
+thread_policies = ["default"]
+plugin_profile = "race"
+params = { dtype = "bf16", variant = "bf16_subtile", m = 4096, n = 4096, k = 4096 }
+
+[[cases]]
+id = "triton.persistent_1024x4096x4096.race"
+workload = "triton_persistent"
+suite = "Race Detector"
+name = "FP16 persistent matmul, race detector"
+operation = "GEMM"
+targets = ["gfx1250"]
+thread_policies = ["default"]
+plugin_profile = "race"
+params = { dtype = "fp16", rows = 1024, columns = 4096, reduction = 4096 }
+
+[[cases]]
+id = "full_tensile.valu_3072x2048x1024.race"
+workload = "full_tensile"
+suite = "Race Detector"
+name = "FP32 VALU GEMM, race detector"
+operation = "GEMM"
+targets = ["gfx1201"]
+thread_policies = ["default"]
+plugin_profile = "race"
+params = { variant = "valu", dtype = "fp32", m = 3072, n = 2048, k = 1024, beta = 0 }

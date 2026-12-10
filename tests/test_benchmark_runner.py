@@ -627,7 +627,7 @@ def test_build_validation_requires_selected_plugin_binary(runner_context) -> Non
     with pytest.raises(runner.RunnerError, match="missing race plugin"):
         runner.validate_build(
             runner_context.build,
-            plugin_profile="race",
+            plugin_profiles=("race",),
             rocjitsu_source_dir=runner_context.source,
         )
 
