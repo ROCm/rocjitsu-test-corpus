@@ -147,16 +147,9 @@ def cell(
     target: str,
     *,
     thread_policy: str = "default",
-    plugin_profile: str = "none",
 ) -> runner.Cell:
-    for case in runner_context.suite.cases:
-        if case.id == case_id:
-            return runner.Cell(case, target, thread_policy, plugin_profile)
-    for case in runner_context.suite.cases:
-        for profile in runner.PLUGIN_PROFILE_ORDER:
-            if profile != "none" and runner._cell_id(case.id, profile) == case_id:
-                return runner.Cell(case, target, thread_policy, profile)
-    raise StopIteration(case_id)
+    definition = next(case for case in runner_context.suite.cases if case.id == case_id)
+    return runner.Cell(definition, target, thread_policy)
 
 
 def artifact(output: Path, test: Mapping[str, Any], name: str) -> Path:
