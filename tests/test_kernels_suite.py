@@ -141,9 +141,9 @@ def test_guitar_hero_checks_hardware_digests_in_existing_runs(
     ]
 
     reference.write_text(json.dumps({"gfx942": {"guitar_hero_cdna3": "0" * 64}}))
-    case = guitar_hero_cases("gfx942")[0]
-    with pytest.raises(RuntimeError, match="hardware digest mismatch.*gfx942"):
-        kernels.run(case, manager.ensure_built(case, kernels), context)
+    for case in guitar_hero_cases("gfx942"):
+        with pytest.raises(RuntimeError, match="hardware digest mismatch.*gfx942"):
+            kernels.run(case, manager.ensure_built(case, kernels), context)
 
     case = guitar_hero_cases("gfx1250")[0]
     kernels.run(case, manager.ensure_built(case, kernels), context)

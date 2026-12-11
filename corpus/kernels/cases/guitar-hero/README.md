@@ -6,11 +6,12 @@ workgroup has 64 work-items and owns its memory; workgroups never depend on
 another workgroup or CU. The code has no simulator dependency and also runs on
 matching hardware.
 
-This version provides execution and performance smokes. It ships no saved
-expected outputs and does not establish ISA correctness. The harness checks HIP
-errors and compares every workgroup's checkpoint words with group zero in the
-same launch. With one workgroup, success means the launch and output copy
-completed. Identical incorrect results across all groups are not detected.
+By default, this version provides execution and performance smokes without
+checking saved expected outputs, so it does not establish ISA correctness. The
+harness checks HIP errors and compares every workgroup's checkpoint words with
+group zero in the same launch. With one workgroup, success means the launch and
+output copy completed. Identical incorrect results across all groups are not
+detected. An opt-in hardware digest check is described below.
 
 ## Variants
 
@@ -99,11 +100,20 @@ a prefix. A one-group rerun may not reproduce a scheduling-dependent failure.
 
 ### Compare against hardware
 
-Set `ROCJITSU_GUITAR_HERO_CHECK_DIGESTS=1` to check hardware parity during
-the existing smoke runs. When using Rocjitsu, include `--bit-exact` in the
-run wrapper. The corpus adds `--dump-digests`, checks the runner's exit code,
-and compares the SHA-256 of the full digest stream. Each stream covers all
-three seeds. On a mismatch, `run.log` contains the simulated checkpoint output.
+Set `ROCJITSU_GUITAR_HERO_CHECK_DIGESTS=1` on the pytest invocation to check
+hardware parity during the existing one-group and seven-group smoke runs. For
+example, with a Rocjitsu config for the selected target:
+
+```sh
+ROCJITSU_GUITAR_HERO_CHECK_DIGESTS=1 \
+python -m pytest tests/test_corpus.py --target "$gh_target" --suite kernels \
+  --case "$gh_case" \
+  --run-wrapper "rocjitsu --bit-exact --config /path/to/target.json --"
+```
+
+The corpus adds `--dump-digests`, checks the runner's exit code, and compares
+the SHA-256 of the full digest stream. Each stream covers all three seeds. On
+a mismatch, `run.log` contains the simulated checkpoint output.
 
 `hardware-digests.json` contains the SHA-256 of stdout from native
 `--dump-digests` runs on `gfx942`, `gfx950`, `gfx1100`, and `gfx1201`.
