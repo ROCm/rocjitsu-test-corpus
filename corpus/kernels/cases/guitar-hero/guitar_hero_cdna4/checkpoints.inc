@@ -911,7 +911,7 @@
 "permlane16_swap_b32_e32_modes",
 "permlane32_swap_b32_e32_modes",
 "mov_b64_e64_modes",
-"cvt_pk_f32_bf8_e64_modes",
+"cvt_pk_f32_bf8_e32_modes",
 "permlane16_swap_b32_e64_modes",
 "permlane32_swap_b32_e64_modes",
 "fmac_f64_e64_modes",

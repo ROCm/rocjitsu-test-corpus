@@ -52809,7 +52809,7 @@ s_mov_b64 exec, -1
 checkpoint 911
 
 ; gfx950 also traps on the VOP3 form of V_CVT_PK_F32_BF8.
-; Checkpoint 912: cvt_pk_f32_bf8_e64_modes
+; Checkpoint 912: cvt_pk_f32_bf8_e32_modes
 clear_results
 s_mov_b64 exec, -1
 s_mov_b32 s20, 1
