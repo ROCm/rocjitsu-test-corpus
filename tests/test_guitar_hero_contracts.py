@@ -142,3 +142,9 @@ def test_rdna4_vopd_condition_waits_for_scalar_vcc():
     waits = re.findall(r"^s_wait_alu (0x[0-9a-f]+)$", instructions[write:], re.MULTILINE)
     # SaSdst=0 commits the scalar condition mask before VOPD reads implicit VCC.
     assert any(int(mask, 16) & 1 == 0 for mask in waits)
+
+
+def test_cdna4_packed_fp8_conversion_forms_avoid_e64():
+    assembly = (CASES / "guitar_hero_cdna4/guitar_hero_cdna4.s").read_text()
+    forbidden = re.findall(r"^[ \t]*v_cvt_pk_f32_(?:fp8|bf8)_e64\b", assembly, re.MULTILINE)
+    assert not forbidden

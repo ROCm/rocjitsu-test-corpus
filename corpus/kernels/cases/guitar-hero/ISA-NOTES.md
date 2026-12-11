@@ -97,6 +97,10 @@ observable. Matrix operations use full EXEC. Software waits cover scalar masks,
 DPP dependencies, division flags, transcendental forwarding, MODE, M0 and matrix
 inputs, following the ISA tables and LLVM gfx950 hazard recognizer.
 
+The `v_cvt_pk_f32_fp8_e64` and `v_cvt_pk_f32_bf8_e64` forms trapped on
+MI350X. A host-side assembly test guards those two encodings. The kernel
+uses the e32 and SDWA forms.
+
 Memory uses gfx950 format/cache encodings; returning vector atomics use `sc0`.
 LDS compare-and-store operand order differs from global/flat/buffer compare/swap.
 Transpose probes use full EXEC, lane-varying data, permuted addresses and offsets
