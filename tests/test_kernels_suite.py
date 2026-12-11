@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Runtime variants share compiled kernels while keeping their own run state."""
 
+import hashlib
+import json
 import struct
 from collections import defaultdict
 from pathlib import Path
@@ -16,11 +18,13 @@ from test_suites import kernels
 @pytest.fixture
 def kernel_session(tmp_path, monkeypatch):
     commands = []
+    monkeypatch.delenv("ROCJITSU_GUITAR_HERO_CHECK_DIGESTS", raising=False)
 
     def command(argv, *, cwd, log_path, phase, env, expected_returncode=0):
         log_path.parent.mkdir(parents=True, exist_ok=True)
         log_path.write_text(" ".join(argv))
         commands.append((argv, log_path, phase, env, expected_returncode))
+        return "captured digests\n"
 
     # Keep discovery, build caching, input generation and launch construction real.
     monkeypatch.setattr(kernels.legacy_kernels, "_run_command", command)
@@ -116,3 +120,31 @@ def test_cached_build_preserves_runtime_inputs_environment_and_validation(
         assert env["KERNEL_VARIANT"] == str(value)
         assert expected_returncode == value
     assert inputs[0] != inputs[1]
+
+
+def test_guitar_hero_checks_hardware_digests_in_existing_runs(
+    kernel_session, monkeypatch, tmp_path
+):
+    context, manager, commands = kernel_session
+    reference = tmp_path / "hardware-digests.json"
+    expected = hashlib.sha256(b"captured digests\n").hexdigest()
+    reference.write_text(json.dumps({"gfx942": {"guitar_hero_cdna3": expected}}))
+    monkeypatch.setattr(kernels.legacy_kernels, "GUITAR_HERO_HARDWARE_DIGESTS", reference)
+    monkeypatch.setenv("ROCJITSU_GUITAR_HERO_CHECK_DIGESTS", "1")
+
+    for case in guitar_hero_cases("gfx942"):
+        kernels.run(case, manager.ensure_built(case, kernels), context)
+    runs = [argv for argv, _, phase, _, _ in commands if phase == "run"]
+    assert sorted(argv[-3:] for argv in runs) == [
+        ["--groups", "1", "--dump-digests"],
+        ["--groups", "7", "--dump-digests"],
+    ]
+
+    reference.write_text(json.dumps({"gfx942": {"guitar_hero_cdna3": "0" * 64}}))
+    case = guitar_hero_cases("gfx942")[0]
+    with pytest.raises(RuntimeError, match="hardware digest mismatch.*gfx942"):
+        kernels.run(case, manager.ensure_built(case, kernels), context)
+
+    case = guitar_hero_cases("gfx1250")[0]
+    kernels.run(case, manager.ensure_built(case, kernels), context)
+    assert "--dump-digests" not in commands[-1][0]
