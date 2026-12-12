@@ -24,7 +24,7 @@ import subprocess
 import sys
 import time
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
@@ -121,6 +121,7 @@ class Case:
     params: dict[str, Any]
     targets: tuple[str, ...]
     thread_policies: tuple[str, ...]
+    plugin_profile: str
     thread_policy_overrides: Mapping[str, tuple[str, ...]] = dataclasses.field(
         default_factory=dict
     )
@@ -216,31 +217,56 @@ def _resolve_sampling(
     )
 
 
-def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Suite:
-    """Read and validate the intentionally small suite manifest."""
-
-    manifest = Path(path).expanduser().resolve()
+def _read_manifest(manifest: Path) -> dict[str, Any]:
     try:
         value = tomllib.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise RunnerError(f"cannot read manifest {manifest}: {error}") from error
     fields = set(value)
-    if fields != MANIFEST_FIELDS:
-        missing = sorted(MANIFEST_FIELDS - fields)
-        extra = sorted(fields - MANIFEST_FIELDS)
+    missing = sorted(MANIFEST_FIELDS - fields)
+    extra = sorted(fields - MANIFEST_FIELDS - {"extends"})
+    if missing or extra:
         raise RunnerError(f"manifest fields differ: missing={missing}, extra={extra}")
+    return value
+
+
+def _manifest_cases(manifest: Path, value: Mapping[str, Any]) -> list[Any]:
+    """Return the cases of every manifest this one extends, then its own."""
+
+    cases: list[Any] = []
+    chain: list[Path] = []
+    while True:
+        own = value["cases"]
+        if not isinstance(own, list) or not own:
+            raise RunnerError("cases must be a non-empty array of tables")
+        cases = own + cases
+        chain.append(manifest)
+        if "extends" not in value:
+            return cases
+        base = value["extends"]
+        if not isinstance(base, str) or Path(base).name != base or not base.endswith(".toml"):
+            raise RunnerError("extends must name a manifest file in the same directory")
+        manifest = manifest.with_name(base)
+        if manifest in chain:
+            raise RunnerError(f"manifest extends cycle through {base}")
+        value = _read_manifest(manifest)
+
+
+def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Suite:
+    """Read and validate the intentionally small suite manifest."""
+
+    manifest = Path(path).expanduser().resolve()
+    value = _read_manifest(manifest)
     name = value["name"]
     if not isinstance(name, str) or not name:
         raise RunnerError("name must be a non-empty string")
 
-    raw_cases = value["cases"]
-    if not isinstance(raw_cases, list) or not raw_cases:
-        raise RunnerError("cases must be a non-empty array of tables")
+    raw_cases = _manifest_cases(manifest, value)
     cases = []
     ids = set()
     case_fields = {
         "id", "workload", "suite", "name", "operation", "params",
-        "targets", "thread_policies",
+        "targets", "thread_policies", "plugin_profile",
     }
     for entry in raw_cases:
         if (
@@ -250,7 +276,7 @@ def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Suite:
         ):
             raise RunnerError(
                 "each case must contain id, workload, suite, name, operation, "
-                "params, targets, thread_policies"
+                "params, targets, thread_policies, plugin_profile"
             )
         for field in ("id", "workload", "suite", "name", "operation"):
             if not isinstance(entry[field], str) or not entry[field].strip():
@@ -293,6 +319,8 @@ def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Suite:
                 except RunnerError as error:
                     raise RunnerError(f"{field}: {error}") from error
         entry["thread_policy_overrides"] = overrides
+        if entry["plugin_profile"] not in PLUGIN_PROFILES:
+            raise RunnerError(f"unknown plugin profile {entry['plugin_profile']!r}")
         cases.append(Case(**entry))
     timeout = value["timeout_seconds"]
     if (
@@ -485,7 +513,7 @@ def validate_build(
     build_dir: str | Path,
     *,
     rocjitsu_source_dir: str | Path,
-    plugin_profile: str = "none",
+    plugin_profiles: Iterable[str] = (),
 ) -> None:
     """Require a Release build and every file needed by the selected matrix."""
 
@@ -527,15 +555,16 @@ def validate_build(
     # only configures optional rocjitsu tests, not its host compiler or runtime.
     _installed_rocm_path()
     _require_file(WORKLOAD_ROOT / "triton" / "workloads.py", "Triton workload")
-    try:
-        plugins = PLUGIN_PROFILES[plugin_profile]
-    except KeyError as error:
-        raise RunnerError(f"unknown plugin profile {plugin_profile!r}") from error
-    for plugin in plugins:
-        _require_file(
-            build / f"librocjitsu_plugin_{plugin}.so",
-            f"{plugin} plugin",
-        )
+    for profile in plugin_profiles:
+        try:
+            plugins = PLUGIN_PROFILES[profile]
+        except KeyError as error:
+            raise RunnerError(f"unknown plugin profile {profile!r}") from error
+        for plugin in plugins:
+            _require_file(
+                build / f"librocjitsu_plugin_{plugin}.so",
+                f"{plugin} plugin",
+            )
 
 
 def _load_target_configuration(path: Path) -> dict[str, Any]:
@@ -661,6 +690,8 @@ def _materialize_config(
     if plugins:
         sink_dir = cell_dir / "plugins"
         sink_dir.mkdir()
+        # Fail the cell if a plugin cannot load rather than timing a run without it.
+        value["require_all_plugins"] = True
         value["plugins"] = {plugin: {} for plugin in plugins}
         value["sinks"] = {"types": ["file"], "dir": str(sink_dir)}
         reports = {plugin: sink_dir / f"{plugin}.log" for plugin in plugins}
@@ -860,7 +891,7 @@ def _run_command(
 
 def _failed_test(cell: Cell, error: str) -> dict[str, Any]:
     metadata = cell.definition
-    return {
+    result = {
         "id": cell.case,
         "suite": metadata.suite,
         "name": metadata.name,
@@ -873,6 +904,9 @@ def _failed_test(cell: Cell, error: str) -> dict[str, Any]:
         "exit_code": None,
         "error": error,
     }
+    if metadata.plugin_profile != "none":
+        result["plugin_profile"] = metadata.plugin_profile
+    return result
 
 
 def run_suite(
@@ -902,6 +936,16 @@ def run_suite(
             cell.target, cell.thread_policy
         ):
             raise RunnerError("execution matrix contains unsupported combination")
+    if plugin_profile != "none" and any(
+        cell.definition.plugin_profile != "none" for cell in matrix
+    ):
+        raise RunnerError(
+            "--plugin-profile cannot be combined with cases that declare plugin_profile"
+        )
+
+    def cell_profile(cell: Cell) -> str:
+        return cell.definition.plugin_profile if plugin_profile == "none" else plugin_profile
+
     groups = tuple(dict.fromkeys((cell.target, cell.thread_policy) for cell in matrix))
     matrix = tuple(
         cell for group in groups for cell in matrix
@@ -915,7 +959,9 @@ def run_suite(
     source_dir = Path(rocjitsu_source_dir).expanduser().resolve()
     wrapper = parse_run_wrapper(run_wrapper)
     validate_build(
-        build, rocjitsu_source_dir=source_dir, plugin_profile=plugin_profile
+        build,
+        rocjitsu_source_dir=source_dir,
+        plugin_profiles={cell_profile(cell) for cell in matrix},
     )
     targets = tuple(dict.fromkeys(cell.target for cell in matrix))
     missing = sorted(set(targets) - set(target_configs))
@@ -1017,7 +1063,7 @@ def run_suite(
                 target=target_metadata[cell.target, cell.thread_policy],
                 warmups=selected_warmups,
                 samples=selected_samples,
-                plugin_profile=plugin_profile,
+                plugin_profile=cell_profile(cell),
             )
             cell_dir = command.workload_path.parent
             (output_path / "cache" / "triton" / cell.target).mkdir(

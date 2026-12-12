@@ -162,9 +162,20 @@ artifacts outside timing before invoking the suite:
   with an explicit rebuild instruction (no automatic build). Timing encloses a fixed
   graph invocation, including internal activation packing, not an adaptive loop.
 
-Keep performance-v1 unchanged for historical reproduction. The expanded recipe
+Keep performance-v1's cells unchanged for historical reproduction. The expanded recipe
 has a distinct benchmark-set identity; it does not change the raw-run schema.
 Publishing a filtered local qualification run as the complete recipe is invalid.
+
+## Race-detector performance-v3
+
+`benchmarks/suites/performance-v3.toml` extends performance-v2 with four copies
+of existing fast `default`-policy cells that run with the race plugin, one each
+for TensileLite on gfx950 and gfx1250, Triton on gfx1250, and full Tensile on
+gfx1201. A case opts in with `plugin_profile = "race"`, so each plugin cell is
+an ordinary case with its own ID and the `Race Detector` suite. Its results
+carry `"plugin_profile"`, letting reports keep plugin timings out of plain
+emulator totals. `--plugin-profile` applies a profile to every cell and cannot
+be combined with cases that declare one.
 
 ## Measurement and dependencies
 
@@ -226,7 +237,7 @@ are build artifacts.
 
 ## Defining cases
 
-Each suite is a standalone TOML file. For workloads with bounded parameters,
+Each suite is a TOML file. For workloads with bounded parameters,
 add a case using an existing workload to try another accepted size or dtype;
 no Python change is needed, but acceptance alone does not qualify the new case.
 Full Tensile is the fixed-selection exception described below:
@@ -240,6 +251,7 @@ name = "32 MiB contiguous FP32 copy"
 operation = "Copy"
 targets = ["gfx950", "gfx1250"]
 thread_policies = ["default"]
+plugin_profile = "none"
 params = { dtype = "fp32", elements = 8388608 }
 ```
 
@@ -256,8 +268,12 @@ the explicit manifest ID unchanged into selection, raw results, and case output
 paths; it does not derive IDs from display names or strip suffixes at runtime.
 Each file has required `name`, `warmups`, `samples`, `timeout_seconds` and cases;
 every case explicitly
-declares nonempty `targets` and `thread_policies`. There are no includes/profiles
-or file-level target/threading fields, and no per-case sampling recipes.
+declares nonempty `targets` and `thread_policies`, and a `plugin_profile`
+(`"none"` for a plain emulator run). An optional `extends` names another
+manifest in the same directory; its cases, including those it extends, come
+first and unchanged, followed by this file's cases. Extending only adds cases;
+sampling and timeout come from this file. There are no file-level
+target/threading fields and no per-case sampling recipes.
 
 An optional per-case `thread_policy_overrides` table replaces `thread_policies`
 for named targets only; unlisted targets retain the default list. For example:

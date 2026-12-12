@@ -27,7 +27,7 @@ def test_manifest_target_policy_override_replaces_default_support(
         'name = "override"\nwarmups = 0\nsamples = 1\ntimeout_seconds = 60\n'
         '[[cases]]\nid = "copy.small"\nworkload = "copy"\nsuite = "Custom"\n'
         'name = "Copy"\noperation = "Copy"\nparams = { dtype = "fp32" }\n'
-        'targets = ["gfx950", "gfx1250"]\nthread_policies = ["default"]\n'
+        'targets = ["gfx950", "gfx1250"]\nthread_policies = ["default"]\nplugin_profile = "none"\n'
         'thread_policy_overrides = { gfx1250 = ["single"] }\n'
     )
     suite = runner.load_manifest(path)
@@ -147,7 +147,7 @@ def test_policy_override_table_keeps_canonical_policy_order(tmp_path: Path) -> N
     assert not suite.cases[0].supports("gfx1250", "default")
 
 
-@pytest.mark.parametrize("missing", ["targets", "thread_policies"])
+@pytest.mark.parametrize("missing", ["targets", "thread_policies", "plugin_profile"])
 def test_overrides_do_not_make_support_lists_optional(
     tmp_path: Path, missing: str
 ) -> None:
@@ -332,7 +332,7 @@ def test_policy_validator_rejects_unhashable_values(value: Any) -> None:
         runner._thread_policy(value)
 
 
-@pytest.mark.parametrize("missing", ["targets", "thread_policies"])
+@pytest.mark.parametrize("missing", ["targets", "thread_policies", "plugin_profile"])
 def test_case_constructor_requires_support_declarations(missing: str) -> None:
     arguments: dict[str, Any] = {
         "id": "copy.small",
@@ -343,6 +343,7 @@ def test_case_constructor_requires_support_declarations(missing: str) -> None:
         "params": {},
         "targets": ("gfx950",),
         "thread_policies": ("default", "single"),
+        "plugin_profile": "none",
     }
     del arguments[missing]
     with pytest.raises(TypeError, match=missing):
@@ -368,6 +369,7 @@ def test_case_constructor_preserves_explicit_support(
         params={},
         targets=("gfx950",),
         thread_policies=policies,
+        plugin_profile="none",
     )
     assert case.thread_policies == policies
     assert case.thread_policy_overrides == {}

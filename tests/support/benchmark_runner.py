@@ -37,6 +37,7 @@ def harness_suite() -> runner.Suite:
                 operation="RMSNorm",
                 targets=("gfx950", "gfx1250"),
                 thread_policies=("default", "single"),
+                plugin_profile="none",
                 params={
                     "rows": 128,
                     "columns": 4096,
@@ -52,6 +53,7 @@ def harness_suite() -> runner.Suite:
                 operation="GEMM",
                 targets=("gfx950", "gfx1250"),
                 thread_policies=("default", "single"),
+                plugin_profile="none",
                 params={"m": 256, "n": 256, "k": 512, "dtype": "bf16"},
             ),
             runner.Case(
@@ -62,6 +64,7 @@ def harness_suite() -> runner.Suite:
                 operation="Attention",
                 targets=("gfx950", "gfx1250"),
                 thread_policies=("default", "single"),
+                plugin_profile="none",
                 params={
                     "dtype": "bf16",
                     "batch": 1,

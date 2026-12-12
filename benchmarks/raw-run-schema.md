@@ -91,6 +91,8 @@ numbers, not strings.
   `operation` and `thread_policy` are present even on failed/timeout results.
   `operation` is metadata, not identity. `problem` preserves the manifest's
   parameter names and values, including `dtype`.
+- **`plugin_profile` is optional.** Results of cases that declare a manifest
+  `plugin_profile` (such as `"race"`) include it; other results omit it.
 - **Timings are in seconds.** `timing_results_s` contains accepted samples in
   execution order, excluding warmups. For example, `[0.012]` means one 12 ms
   sample. `wall_time_s` is elapsed time for the whole run, including setup and

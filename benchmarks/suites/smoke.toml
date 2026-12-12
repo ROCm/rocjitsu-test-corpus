@@ -11,4 +11,5 @@ name = "BF16 RMSNorm"
 operation = "RMSNorm"
 targets = ["gfx950"]
 thread_policies = ["default"]
+plugin_profile = "none"
 params = { rows = 128, columns = 4096, dtype = "bf16", epsilon = 1e-05 }
