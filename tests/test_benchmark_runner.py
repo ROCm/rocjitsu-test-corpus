@@ -495,6 +495,7 @@ def test_initial_checkpoint_is_a_running_raw_run(runner_context) -> None:
     assert observed["execution_summary"]["finished_at"] is None
     assert len(observed["benchmark_results"]) == 1
     assert observed["benchmark_results"][0]["status"] == "failed"
+    assert "plugin_profile" not in observed["benchmark_results"][0]
 
 
 def test_publication_metadata_is_fresh_per_run(runner_context) -> None:
@@ -1005,6 +1006,7 @@ def test_interruption_retains_completed_and_unrun_matrix_cells(
     ] == [
         (cell.case, cell.target, cell.thread_policy) for cell in matrix
     ]
+    assert all(item["plugin_profile"] == "logging" for item in raw["benchmark_results"])
     for item, cell in zip(raw["benchmark_results"][2:], matrix[2:]):
         assert item["problem"] == cell.definition.params
         assert item["timing_results_s"] == []

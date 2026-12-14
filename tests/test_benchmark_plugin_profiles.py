@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -46,14 +47,18 @@ def test_performance_v3_adds_race_copies_of_v2_cells() -> None:
         assert profiles == sorted(profiles, key=lambda profile: profile != "none")
 
 
-def test_unknown_case_plugin_profile_is_rejected(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "replacement,match",
+    [('"bogus"', "unknown plugin profile 'bogus'"), ('["race"]', "unknown plugin profile")],
+)
+def test_unknown_case_plugin_profile_is_rejected(
+    tmp_path: Path, replacement: str, match: str
+) -> None:
     manifest = tmp_path / "invalid.toml"
     manifest.write_text(
-        (SUITES / "smoke.toml")
-        .read_text()
-        .replace('plugin_profile = "none"', 'plugin_profile = "bogus"')
+        (SUITES / "smoke.toml").read_text().replace('"none"', replacement, 1)
     )
-    with pytest.raises(runner.RunnerError, match="unknown plugin profile 'bogus'"):
+    with pytest.raises(runner.RunnerError, match=match):
         runner.load_manifest(manifest)
 
 
@@ -112,9 +117,15 @@ def test_case_plugin_profile_configures_only_that_cell(
     runner_context: SimpleNamespace,
 ) -> None:
     _race_copy(runner_context)
+    progress = io.StringIO()
     output, raw = harness.run_harness(
-        runner_context, runner.select_matrix(runner_context.suite), "mixed", samples=1
+        runner_context,
+        runner.select_matrix(runner_context.suite),
+        "mixed",
+        samples=1,
+        progress=progress,
     )
+    assert progress.getvalue().splitlines()[0].endswith(" plugin=mixed")
     plain, race = raw["benchmark_results"]
     assert "plugin_profile" not in plain
     assert race["plugin_profile"] == "race"
@@ -127,6 +138,80 @@ def test_case_plugin_profile_configures_only_that_cell(
     assert race_config["require_all_plugins"] is True
     assert race_config["wait_checking"] == "on"
     assert harness.artifact(output, race, "plugins/race.log").is_file()
+
+
+def test_selected_single_case_profile_is_reported_in_suite_log(
+    runner_context: SimpleNamespace,
+) -> None:
+    _race_copy(runner_context)
+    race_id = runner_context.suite.cases[1].id
+    progress = io.StringIO()
+    _, raw = harness.run_harness(
+        runner_context,
+        runner.select_matrix(runner_context.suite, cases=[race_id]),
+        "race-only",
+        samples=1,
+        progress=progress,
+    )
+    assert progress.getvalue().splitlines()[0].endswith(" plugin=race")
+    assert [item["plugin_profile"] for item in raw["benchmark_results"]] == ["race"]
+
+
+def test_suite_plugin_profile_records_effective_profile_in_checkpoints_and_results(
+    runner_context: SimpleNamespace,
+) -> None:
+    runner_context.suite = runner.load_manifest(SUITES / "plugin-overhead.toml")
+    matrix = runner.select_matrix(runner_context.suite)
+    checkpoint = None
+
+    def capture_checkpoint(argv, **kwargs):
+        nonlocal checkpoint
+        if checkpoint is None:
+            workload = Path(argv[argv.index("--output") + 1])
+            checkpoint = json.loads((workload.parents[4] / "run.json").read_text())
+        return harness.successful_process(runner_context, argv, **kwargs)
+
+    progress = io.StringIO()
+    output, raw = harness.run_harness(
+        runner_context,
+        matrix,
+        "overhead-race",
+        process=capture_checkpoint,
+        samples=1,
+        plugin_profile="race",
+        progress=progress,
+    )
+    assert progress.getvalue().splitlines()[0].endswith(" plugin=race")
+    assert checkpoint is not None
+    assert len(checkpoint["benchmark_results"]) == len(matrix) == 8
+    assert all(
+        item["plugin_profile"] == "race" for item in checkpoint["benchmark_results"]
+    )
+    assert all(item["plugin_profile"] == "race" for item in raw["benchmark_results"])
+    for item in raw["benchmark_results"]:
+        config = json.loads(harness.artifact(output, item, "config.json").read_text())
+        assert config["plugins"] == {"race": {}}
+
+
+def test_suite_plugin_profile_allows_selecting_only_plain_cases(
+    runner_context: SimpleNamespace,
+) -> None:
+    _race_copy(runner_context)
+    plain_id = runner_context.suite.cases[0].id
+    progress = io.StringIO()
+    output, raw = harness.run_harness(
+        runner_context,
+        runner.select_matrix(runner_context.suite, cases=[plain_id]),
+        "plain-overridden",
+        samples=1,
+        plugin_profile="logging",
+        progress=progress,
+    )
+    assert progress.getvalue().splitlines()[0].endswith(" plugin=logging")
+    (row,) = raw["benchmark_results"]
+    assert row["plugin_profile"] == "logging"
+    config = json.loads(harness.artifact(output, row, "config.json").read_text())
+    assert config["plugins"] == {"logging": {}}
 
 
 def test_case_plugin_profile_requires_its_plugin_binary(

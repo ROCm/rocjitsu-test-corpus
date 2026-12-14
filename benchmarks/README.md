@@ -172,10 +172,11 @@ Publishing a filtered local qualification run as the complete recipe is invalid.
 of existing fast `default`-policy cells that run with the race plugin, one each
 for TensileLite on gfx950 and gfx1250, Triton on gfx1250, and full Tensile on
 gfx1201. A case opts in with `plugin_profile = "race"`, so each plugin cell is
-an ordinary case with its own ID and the `Race Detector` suite. Its results
-carry `"plugin_profile"`, letting reports keep plugin timings out of plain
-emulator totals. `--plugin-profile` applies a profile to every cell and cannot
-be combined with cases that declare one.
+an ordinary case with its own ID and the `Race Detector` suite. Any cell whose
+effective profile is not `"none"` carries `"plugin_profile"` in `run.json`,
+letting reports keep plugin timings out of plain emulator totals.
+`--plugin-profile` applies a profile to every selected cell and is rejected only
+when a selected case declares a non-`"none"` `plugin_profile`.
 
 ## Measurement and dependencies
 

@@ -319,7 +319,10 @@ def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Suite:
                 except RunnerError as error:
                     raise RunnerError(f"{field}: {error}") from error
         entry["thread_policy_overrides"] = overrides
-        if entry["plugin_profile"] not in PLUGIN_PROFILES:
+        if (
+            not isinstance(entry["plugin_profile"], str)
+            or entry["plugin_profile"] not in PLUGIN_PROFILES
+        ):
             raise RunnerError(f"unknown plugin profile {entry['plugin_profile']!r}")
         cases.append(Case(**entry))
     timeout = value["timeout_seconds"]
@@ -889,7 +892,7 @@ def _run_command(
     return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
 
 
-def _failed_test(cell: Cell, error: str) -> dict[str, Any]:
+def _failed_test(cell: Cell, error: str, plugin_profile: str) -> dict[str, Any]:
     metadata = cell.definition
     result = {
         "id": cell.case,
@@ -904,8 +907,8 @@ def _failed_test(cell: Cell, error: str) -> dict[str, Any]:
         "exit_code": None,
         "error": error,
     }
-    if metadata.plugin_profile != "none":
-        result["plugin_profile"] = metadata.plugin_profile
+    if plugin_profile != "none":
+        result["plugin_profile"] = plugin_profile
     return result
 
 
@@ -940,7 +943,7 @@ def run_suite(
         cell.definition.plugin_profile != "none" for cell in matrix
     ):
         raise RunnerError(
-            "--plugin-profile cannot be combined with cases that declare plugin_profile"
+            "--plugin-profile cannot be combined with selected cases that declare a non-'none' plugin_profile"
         )
 
     def cell_profile(cell: Cell) -> str:
@@ -958,10 +961,11 @@ def run_suite(
     build = Path(build_dir).expanduser().resolve()
     source_dir = Path(rocjitsu_source_dir).expanduser().resolve()
     wrapper = parse_run_wrapper(run_wrapper)
+    effective_profiles = {cell_profile(cell) for cell in matrix}
     validate_build(
         build,
         rocjitsu_source_dir=source_dir,
-        plugin_profiles={cell_profile(cell) for cell in matrix},
+        plugin_profiles=effective_profiles,
     )
     targets = tuple(dict.fromkeys(cell.target for cell in matrix))
     missing = sorted(set(targets) - set(target_configs))
@@ -985,11 +989,16 @@ def run_suite(
             for target, policy in groups
         }
         total_cells = len(matrix)
+        suite_plugin = (
+            next(iter(effective_profiles))
+            if len(effective_profiles) == 1
+            else "mixed"
+        )
         _progress(
             progress,
             f"START suite={suite.name} cells={total_cells} "
             f"warmups={selected_warmups} samples={selected_samples} "
-            f"plugin={plugin_profile}",
+            f"plugin={suite_plugin}",
         )
         summary = {
             "warmups": selected_warmups,
@@ -1035,7 +1044,10 @@ def run_suite(
                 "auxiliary": {**environment["packages"], "python": environment["python"]},
             },
             "benchmark_results": [
-                _failed_test(cell, "run interrupted before completion") for cell in matrix
+                _failed_test(
+                    cell, "run interrupted before completion", cell_profile(cell)
+                )
+                for cell in matrix
             ],
         }
         _write_run(output_path, run)
@@ -1049,6 +1061,7 @@ def run_suite(
         for position, cell in enumerate(matrix, start=1):
             cell_started = time.monotonic()
             provider = _workload_adapter(cell.definition.workload)[0]
+            effective_profile = cell_profile(cell)
             _progress(
                 progress,
                 f"START [{position}/{total_cells}] case={cell.case} "
@@ -1063,7 +1076,7 @@ def run_suite(
                 target=target_metadata[cell.target, cell.thread_policy],
                 warmups=selected_warmups,
                 samples=selected_samples,
-                plugin_profile=cell_profile(cell),
+                plugin_profile=effective_profile,
             )
             cell_dir = command.workload_path.parent
             (output_path / "cache" / "triton" / cell.target).mkdir(
@@ -1071,7 +1084,7 @@ def run_suite(
             )
             stdout = ""
             stderr = ""
-            result = _failed_test(cell, "workload did not run")
+            result = _failed_test(cell, "workload did not run", effective_profile)
             try:
                 completed = _run_command(
                     command.argv,
@@ -1116,7 +1129,9 @@ def run_suite(
                     stdout = _captured_text(error.stdout)
                     stderr = _captured_text(error.stderr)
                 result = _failed_test(
-                    cell, "workload interrupted" + (f": {error}" if str(error) else "")
+                    cell,
+                    "workload interrupted" + (f": {error}" if str(error) else ""),
+                    effective_profile,
                 )
                 raise
             finally:
