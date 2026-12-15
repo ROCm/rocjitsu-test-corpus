@@ -24,7 +24,8 @@ sections become sequential VALU checkpoints named `serial_valu` and
 Development-time manual captures on R9700 covered 1, 7 and 256 groups, including
 256 groups over 20 launches. Independent arithmetic and true16 DPP8 checks were
 manual qualification, not committed automated tests. Checkpoints 639–640
-exercise packed-dot DPP permutations. The shipped smoke has no hardware oracle.
+exercise packed-dot DPP permutations. The default smoke checks workgroup
+consistency. The shared README describes the opt-in hardware digest check.
 
 At checkpoint 658 (`global_load_tr_b64`), manual R9700 and rocjitsu
 (`e1fcace5d62`) wave64 captures disagree on the placement of 32 lanes.
