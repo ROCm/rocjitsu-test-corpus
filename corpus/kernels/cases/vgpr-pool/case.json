@@ -1,0 +1,20 @@
+{
+  "name": "vgpr_pool",
+  "project": "vgpr-pool",
+  "runner": "runner.cpp",
+  "kind": "cmake_executable",
+  "supported_targets": ["gfx1151"],
+  "build": {"system": "cmake", "target": "vgpr_pool"},
+  "executable": "cases/vgpr-pool/vgpr_pool",
+  "tests": {
+    "wave32": {
+      "test_args": [32],
+      "validation": {"kind": "exit_code", "pass_exit_code": 0}
+    },
+    "wave64": {
+      "test_args": [64],
+      "validation": {"kind": "exit_code", "pass_exit_code": 0}
+    }
+  },
+  "tags": ["assembly", "cu-mode", "vgpr"]
+}
