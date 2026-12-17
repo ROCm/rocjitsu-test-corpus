@@ -20,6 +20,7 @@ from support.prepare_inputs import (
 from test_suites import (
     dbt,
     iree,
+    iris,
     kernels,
     llama,
     race,
@@ -32,6 +33,7 @@ from test_suites import (
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SUITE_MODULES = {
     "iree": iree,
+    "iris": iris,
     "kernels": kernels,
     "system-cts": system_cts,
     "dbt": dbt,
@@ -202,6 +204,7 @@ def run_context(pytestconfig) -> RunContext:
         artifact_directory=artifact_directory,
         skip_all_runs=pytestconfig.getoption("skip_all_runs"),
         run_wrapper=pytestconfig.getoption("run_wrapper"),
+        iris_python=pytestconfig.getoption("iris_python"),
         comparison_run_wrapper=pytestconfig.getoption("comparison_run_wrapper"),
         comparison_required_stderr=tuple(
             pytestconfig.getoption("comparison_required_stderr")
@@ -363,7 +366,8 @@ def _order_suite_shards(
 
 
 def _suite_shard_index(case: CorpusCase, worker_groups: int) -> int:
-    if worker_groups <= 1:
+    # Iris ranks share the target GPUs and can reserve every KFD SDMA queue.
+    if worker_groups <= 1 or case.suite == "iris":
         return 0
     digest = hashlib.sha256(f"{case.suite}:{case.id}".encode("utf-8")).digest()
     return int.from_bytes(digest[:8], byteorder="big", signed=False) % worker_groups

@@ -51,6 +51,7 @@ class RunContext:
     comparison_run_wrapper: str | None = None
     comparison_required_stderr: tuple[str, ...] = ()
     worker_count: int = 1
+    iris_python: str | None = None
 
 
 @dataclass
