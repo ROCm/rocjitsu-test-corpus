@@ -3958,4 +3958,53 @@ TEST_F(Gfx1250RaceTest, split_barrier_pingpong_wait_after_signal_race) {
         << record.reg;
 }
 
+// --- LDS write-after-write with a tensor load (plugins.race.lds_waw) ---
+//
+// Wave 0's tensor load copies a tile of 7s into LDS, and wave 1 stores
+// `value` to the same ints with no barrier between the writes. The detector
+// learns the bytes the load copies when it writes them to LDS, so when wave 1
+// also stores 7 the ints hold 7 whichever lands last and the read is not
+// reported; when it stores 8, it is.
+__global__ __attribute__((amdgpu_flat_work_group_size(2 * kWave, 2 * kWave))) void
+lds_waw_tensor_kernel(TensorDesc desc, int value, int *dst) {
+  const int wave = waveIndex();
+  if (wave == 0) {
+    tensorLoad(desc);
+    waitTensorcnt<0>();
+  } else {
+    ldsFillAndWait(0, value);
+  }
+  barrier();
+  if (wave == 0)
+    dst[lane()] = ldsReadAndWait(lane() * kElementBytes);
+}
+
+static constexpr RaceExpectation kWawTensorExpectation{
+    .findings = FindingCount::OneOrMore,
+    .type = "LDS",
+    .access = "read",
+    .wave = 0,
+    .producer = "tensor_load_to_lds",
+    .consumer = "ds_load_b32",
+};
+
+TEST_F(Gfx1250RaceTest, lds_waw_tensor_same_value) {
+  auto *src = allocFilled<int>(kTileElements, 7);
+  auto *dst = alloc<int>(kWave);
+  lds_waw_tensor_kernel<<<1, 2 * kWave, kTileBytes>>>(describe({.global = src}), 7, dst);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectNoRace();
+  ExpectValues(dst, std::vector<int>(kWave, 7));
+}
+
+TEST_F(Gfx1250RaceTest, lds_waw_tensor_differ_race) {
+  auto *src = allocFilled<int>(kTileElements, 7);
+  lds_waw_tensor_kernel<<<1, 2 * kWave, kTileBytes>>>(describe({.global = src}), 8,
+                                                      alloc<int>(kWave));
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectRace(kWawTensorExpectation);
+}
+
 } // namespace

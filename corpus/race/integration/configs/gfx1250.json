@@ -176,6 +176,12 @@
     "split_barrier_exited_writer_read_before_wait_race",
     "split_barrier_signal_then_exit_race",
     "split_barrier_pingpong",
-    "split_barrier_pingpong_wait_after_signal_race"
+    "split_barrier_pingpong_wait_after_signal_race",
+    "lds_waw_tensor_same_value",
+    "lds_waw_tensor_differ_race"
+  ],
+  "lds_waw_tests": [
+    "lds_waw_tensor_same_value",
+    "lds_waw_tensor_differ_race"
   ]
 }

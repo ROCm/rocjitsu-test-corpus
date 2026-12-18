@@ -245,9 +245,10 @@ by all cases for an architecture, so discovery exclusions do not remove test
 bodies from that program's compilation.
 
 The optional `lds_waw_tests` list enables `plugins.race.lds_waw` only for the
-named cases. The gfx950 WAW tests cover unordered writes of different values
-and identical values, plus a barrier-ordered control. The identical-value
-report is a documented false positive pending value-aware filtering.
+named cases. The gfx950 `lds_waw_NN_*` cases are a tutorial: read in order,
+they introduce the write-after-write rule one step at a time. Cases marked
+"Known false positive" check reports the detector makes today for races that
+cannot change a result, with a note on the change that would remove them.
 
 CI orchestration remains in rocm-systems. Its
 `.github/workflows/rocjitsu-corpus-tests.yml` runs this suite in the Release
