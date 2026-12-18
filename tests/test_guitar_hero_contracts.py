@@ -24,6 +24,12 @@ def test_checkpoint_layout(manifest):
         else case / f"{name}.s"
     )
     assembly = source.read_text()
+    if metadata["supported_targets"] == ["gfx1036"]:
+        width = name.rsplit("wave", 1)[1]
+        assert f".wavefront_size: {width}" in assembly
+        assert f"gh_gfx1036 {width}," in assembly
+        assert ".group_segment_fixed_size: 256" in assembly
+        assembly = (CASES / "rdna2_gfx1036.inc").read_text()
     checkpoints = re.findall(r'"([^"]+)"', (case / "checkpoints.inc").read_text())
     ids = [int(n) for n in re.findall(r"^checkpoint (\d+)$", assembly, re.MULTILINE)]
     assert ids == list(range(len(checkpoints)))
