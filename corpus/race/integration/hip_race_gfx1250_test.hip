@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 int main(int argc, char **argv) {
@@ -3980,11 +3981,9 @@ lds_waw_tensor_kernel(TensorDesc desc, int value, int *dst) {
 }
 
 static constexpr RaceExpectation kWawTensorExpectation{
-    .findings = FindingCount::OneOrMore,
     .type = "LDS",
     .access = "read",
     .wave = 0,
-    .producer = "tensor_load_to_lds",
     .consumer = "ds_load_b32",
 };
 
@@ -4004,7 +4003,17 @@ TEST_F(Gfx1250RaceTest, lds_waw_tensor_differ_race) {
                                                       alloc<int>(kWave));
   RACE_HIP_CHECK(hipGetLastError());
   sync();
-  ExpectRace(kWawTensorExpectation);
+  const auto parsed = rocjitsu::test::parseRaceLogFromEnvironment();
+  ASSERT_TRUE(parsed.ok()) << parsed.error;
+  // Either writer can be the one marked in the trace.
+  const auto matches = [](const rocjitsu::test::RaceRecord &record) {
+    return rocjitsu::test::matchRaceRecord(record, kWawTensorExpectation).ok() &&
+           record.message.find("write-after-write (WAW)") != std::string::npos &&
+           record.message.find("wave 0, storing 07 00 00 00") != std::string::npos &&
+           record.message.find("wave 1, storing 08 00 00 00") != std::string::npos;
+  };
+  EXPECT_TRUE(std::ranges::any_of(parsed.records, matches))
+      << "Expected an LDS read that could observe 7 from wave 0 or 8 from wave 1";
 }
 
 } // namespace
