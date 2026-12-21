@@ -55,11 +55,12 @@ rocjitsu::test::RaceExpectation writeConflict(int wave) {
           .producer = "ds_load_b32", .consumer = "ds_store_b32"};
 }
 
-enum class WriterCase { Ordered, StoreAfterLeave, ReaderSkipsWait };
+enum class WriterCase { Ordered, StoreAfterLeave, ReaderSkipsWait, OptionalLeave, OptionalSignal };
 
-// Only wave 0 signals. At threshold two the reader also needs wave 1 to leave.
-template <WriterCase Test>
-__global__ __attribute__((amdgpu_flat_work_group_size(kThreads, kThreads))) void
+// With three waves only wave 0 signals, so wave 2 needs wave 1 to leave.
+// A fourth wave can instead supply the second signal before wave 1 writes.
+template <WriterCase Test, int Threads = kThreads>
+__global__ __attribute__((amdgpu_flat_work_group_size(Threads, Threads))) void
 named_leave_writer_kernel(int *out) {
   __shared__ __amdgpu_named_workgroup_barrier_t ready;
   if (wave() == 0)
@@ -78,12 +79,19 @@ named_leave_writer_kernel(int *out) {
       namedLeave();
     ldsWrite(tileSlot(), 100 + lane());
     waitDscnt();
-    if constexpr (Test != WriterCase::StoreAfterLeave)
+    if constexpr (Test == WriterCase::OptionalSignal)
+      __builtin_amdgcn_s_barrier_signal_var(&ready, 0);
+    else if constexpr (Test != WriterCase::StoreAfterLeave)
       namedLeave();
-  } else {
+  } else if (wave() == 2) {
     if constexpr (Test != WriterCase::ReaderSkipsWait)
       namedWait();
     out[lane()] = ldsReadAndWait(tileSlot());
+  } else if constexpr (Threads == 4 * kWave) {
+    // Favor a run in which the writer releases the reader. The delay gives
+    // no ordering guarantee, so the detector must still report the race.
+    asm volatile(".rept 64\ns_nop 0\n.endr" ::: "memory");
+    __builtin_amdgcn_s_barrier_signal_var(&ready, 0);
   }
   workgroupBarrier();
 }
@@ -111,6 +119,26 @@ TEST_F(Gfx1250RaceTest, named_store_after_leave_race) {
 TEST_F(Gfx1250RaceTest, named_leave_peer_skips_wait_race) {
   int *out = allocFilled<int>(kWave, -7);
   named_leave_writer_kernel<WriterCase::ReaderSkipsWait><<<1, kThreads, kTileBytes>>>(out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectAnyRace({readConflict(2), writeConflict(1)});
+  expectOldOrNewTile(out);
+  RACE_HIP_CHECK(hipFree(out));
+}
+
+TEST_F(Gfx1250RaceTest, named_optional_leave_race) {
+  int *out = allocFilled<int>(kWave, -7);
+  named_leave_writer_kernel<WriterCase::OptionalLeave, 4 * kWave><<<1, 4 * kWave, kTileBytes>>>(out);
+  RACE_HIP_CHECK(hipGetLastError());
+  sync();
+  ExpectAnyRace({readConflict(2), writeConflict(1)});
+  expectOldOrNewTile(out);
+  RACE_HIP_CHECK(hipFree(out));
+}
+
+TEST_F(Gfx1250RaceTest, named_optional_signal_race) {
+  int *out = allocFilled<int>(kWave, -7);
+  named_leave_writer_kernel<WriterCase::OptionalSignal, 4 * kWave><<<1, 4 * kWave, kTileBytes>>>(out);
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectAnyRace({readConflict(2), writeConflict(1)});
