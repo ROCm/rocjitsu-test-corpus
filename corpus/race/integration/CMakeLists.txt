@@ -116,7 +116,12 @@ if(NOT race_arch_count EQUAL 1)
     message(FATAL_ERROR "rocjitsu race tests require exactly one HIP architecture")
 endif()
 
-if(CMAKE_HIP_ARCHITECTURES STREQUAL "gfx942")
+if(CMAKE_HIP_ARCHITECTURES STREQUAL "gfx908")
+    add_rocjitsu_race_test(
+        hip_race_tests_gfx908
+        "${CMAKE_CURRENT_LIST_DIR}/hip_race_gfx908_test.hip"
+    )
+elseif(CMAKE_HIP_ARCHITECTURES STREQUAL "gfx942")
     add_rocjitsu_race_test(
         hip_race_tests_gfx942
         "${CMAKE_CURRENT_LIST_DIR}/hip_race_gfx942_test.hip"
@@ -146,6 +151,6 @@ elseif(CMAKE_HIP_ARCHITECTURES STREQUAL "gfx1250")
     )
 else()
     message(FATAL_ERROR
-        "rocjitsu race tests support gfx942, gfx950, gfx1151 and gfx1250, got "
+        "rocjitsu race tests support gfx908, gfx942, gfx950, gfx1151 and gfx1250, got "
         "'${CMAKE_HIP_ARCHITECTURES}'")
 endif()
