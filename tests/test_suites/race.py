@@ -43,6 +43,11 @@ CASE_TIMEOUT_ENV = "ROCJITSU_RACE_CASE_TIMEOUT"
 # "sources" lists the test sources each target's binary is built from, matching
 # corpus/race/integration/CMakeLists.txt.
 TARGET_LAYOUT = {
+    "gfx908": {
+        "binary": "hip_race_tests_gfx908",
+        "fixture": "Gfx908Src2RaceTest",
+        "sources": ("hip_race_gfx908_test.hip",),
+    },
     "gfx942": {
         "binary": "hip_race_tests_gfx942",
         "fixture": "VmemRaceTest",

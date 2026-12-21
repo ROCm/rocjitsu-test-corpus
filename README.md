@@ -81,7 +81,7 @@ uses target `gfx1201` and selects `iree` and `kernels`. The other suites are opt
 
 ### rocjitsu race-detector integration
 
-`corpus/race/integration/` owns the gfx942, gfx950, gfx1151 and gfx1250 GoogleTest programs,
+`corpus/race/integration/` owns the gfx908, gfx942, gfx950, gfx1151 and gfx1250 GoogleTest programs,
 their shared fixture, race-log matcher, CMake build, and case-list configs.
 The opt-in `--suite race` adapter builds these integration programs with the
 corpus HIP toolchain and runs each GoogleTest case separately. It covers this
@@ -107,6 +107,7 @@ For gfx942 use
 `emulation/rocjitsu/tests/race-detector/race_test_gfx942_config.json`, supplied
 by the [systems companion](https://github.com/ROCm/rocm-systems/pull/12583).
 It also uses a 1-XCD/4-CU topology and is used for gfx942 race qualification.
+For gfx908 use `emulation/rocjitsu/tests/race-detector/race_test_gfx908_config.json`.
 
 The `rocjitsu` on `PATH` must include the race plugin changes from
 [rocm-systems#15689](https://github.com/ROCm/rocm-systems/pull/15689).
@@ -245,9 +246,17 @@ by all cases for an architecture, so discovery exclusions do not remove test
 bodies from that program's compilation.
 
 The optional `lds_waw_tests` list enables `plugins.race.lds_waw` only for the
-named cases. The gfx950 WAW tests cover unordered writes of different values
-and identical values, plus a barrier-ordered control. The identical-value
-report is a documented false positive pending value-aware filtering.
+named cases. The gfx950 `lds_waw_NN_*` cases are a tutorial: read in order,
+they introduce the write-after-write rule one step at a time. Cases marked
+"Known false positive" check reports the detector makes today for races that
+cannot change a result, with a note on the change that would remove them.
+The gfx908 `lds_waw_src2_*` cases document a three-wave schedule with
+`ds_write_src2_b32`. The equal-value case stays quiet at both addresses,
+and the unequal cases expose WAW at the instruction's read of the source
+or at a later read of the destination.
+The gfx908 `lds_src2_add_destination_race` case leaves WAW disabled and
+checks that a peer store still races with the read at the destination of
+`ds_add_src2_u32`.
 
 CI orchestration remains in rocm-systems. Its
 `.github/workflows/rocjitsu-corpus-tests.yml` runs this suite in the Release
