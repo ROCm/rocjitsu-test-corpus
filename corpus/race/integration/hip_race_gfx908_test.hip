@@ -87,6 +87,45 @@ __global__ void lds_waw_src2_schedule(unsigned first, unsigned second, bool reve
   }
 }
 
+// Wave 0 initializes both dwords, then both waves wait and reach a barrier.
+// Lane 0 of each wave then issues one of these accesses, with no ordering
+// between them:
+//
+// Add wave                        Store wave
+// ds_add_src2_u32 vDst offset:1    ds_write_b32 vDst, vSeven
+// ; reads dst and src, writes dst ; writes dst
+//
+// The write to src is already ordered, so the only conflict is at dst.
+// Unlike DS_WRITE_SRC2, the add needs the old value at dst.
+__global__ void lds_src2_add_destination(bool reverse_writers) {
+  const unsigned wave = threadIdx.x / kWaveSize;
+  const unsigned lane = threadIdx.x % kWaveSize;
+  const unsigned add_wave = reverse_writers ? 1 : 0;
+
+  asm volatile("s_mov_b32 m0, -1" ::: "m0");
+  if (threadIdx.x == 0) {
+    store(kDst, 3);
+    store(kSrc, 5);
+  }
+  wait_and_barrier();
+
+  // Stagger issue without ordering the accesses. Swapping the wave roles
+  // lets the simulator exercise each instruction issuing first.
+  if (wave == 0)
+    asm volatile(".rept 16\n"
+                 "s_nop 0\n"
+                 ".endr" ::
+                     : "memory");
+
+  if (lane == 0) {
+    if (wave == add_wave)
+      asm volatile("ds_add_src2_u32 %0 offset:1" : : "v"(kDst) : "memory");
+    else
+      store(kDst, 7);
+  }
+  asm volatile("s_waitcnt lgkmcnt(0)" ::: "memory");
+}
+
 class Gfx908Src2RaceTest : public rocjitsu::test::RaceTestBase {
 protected:
   unsigned *run(unsigned first, unsigned second) {
@@ -145,6 +184,35 @@ TEST_F(Gfx908Src2RaceTest, lds_waw_src2_destination_differs) {
         << record.message;
     EXPECT_NE(record.message.find("storing 07 00 00 00"), std::string::npos) << record.message;
     EXPECT_NE(record.message.find("storing 08 00 00 00"), std::string::npos) << record.message;
+  }
+}
+
+// With lds_waw off, the store conflicts with the add's read at dst.
+TEST_F(Gfx908Src2RaceTest, lds_src2_add_destination_race) {
+  for (bool reverse_writers : {false, true}) {
+    lds_src2_add_destination<<<1, 2 * kWaveSize, kLdsBytes>>>(reverse_writers);
+    RACE_HIP_CHECK(hipGetLastError());
+    sync();
+  }
+
+  const auto parsed = rocjitsu::test::parseRaceLogFromEnvironment();
+  ASSERT_TRUE(parsed.ok()) << parsed.error;
+  ASSERT_EQ(parsed.records.size(), 2u);
+  EXPECT_NE(parsed.records[0].dispatch, parsed.records[1].dispatch);
+  for (const RaceRecord &record : parsed.records) {
+    // A store first gives RAW at the add; an add first gives WAR at the store.
+    const bool raw = record.access == "read";
+    const RaceExpectation expected{.type = "LDS",
+                                   .access = raw ? "read" : "write",
+                                   .lane = 0,
+                                   .producer = raw ? "ds_write_b32" : "ds_add_src2_u32",
+                                   .consumer = raw ? "ds_add_src2_u32" : "ds_write_b32"};
+    const auto matched = rocjitsu::test::matchRaceRecord(record, expected);
+    EXPECT_TRUE(matched.ok()) << matched.message() << '\n' << record.message;
+    EXPECT_EQ(record.reg, static_cast<int>(kDst)) << record.message;
+    EXPECT_NE(record.message.find(raw ? "read-after-write (RAW)" : "write-after-read (WAR)"),
+              std::string::npos)
+        << record.message;
   }
 }
 

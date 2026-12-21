@@ -254,6 +254,9 @@ The gfx908 `lds_waw_src2_*` cases document a three-wave schedule with
 `ds_write_src2_b32`. The equal-value case stays quiet at both addresses,
 and the unequal cases expose WAW at the instruction's read of the source
 or at a later read of the destination.
+The gfx908 `lds_src2_add_destination_race` case leaves WAW disabled and
+checks that a peer store still races with the read at the destination of
+`ds_add_src2_u32`.
 
 CI orchestration remains in rocm-systems. Its
 `.github/workflows/rocjitsu-corpus-tests.yml` runs this suite in the Release
