@@ -80,6 +80,9 @@ struct TensorDesc {
   v8i group1;
 };
 
+/// A tile whose descriptor requests no barrier arrival.
+constexpr uint32_t kNoBarrierCell = ~0u;
+
 /// A one-row transfer of 4-byte elements between global memory and LDS.
 struct Tile {
   const void *global = nullptr;
@@ -90,6 +93,9 @@ struct Tile {
   bool pad = false;
   uint32_t pad_interval = 0; ///< 2 << pad_interval dwords between pads.
   uint32_t pad_amount = 0;   ///< pad_amount + 1 dwords of padding.
+  /// LDS byte offset of a barrier cell the transfer arrives at when it
+  /// completes (CDNA5 ISA 10.11.3), or kNoBarrierCell.
+  uint32_t barrier_cell = kNoBarrierCell;
 };
 
 TensorDesc describe(const Tile &tile) {
@@ -102,6 +108,13 @@ TensorDesc describe(const Tile &tile) {
   words[4] = (2u << 16) | (uint32_t{tile.pad} << 20) | (tile.pad_interval << 22) |
              (tile.pad_amount << 25);
   words[5] = (tile.tensor_elements & 0xffffu) << 16;    // tensor_dim0[15:0].
+  if (tile.barrier_cell != kNoBarrierCell) {
+    // atomic_barrier_enable is bit 18 of group 1 and atomic_barrier_address
+    // bits 47:32, the cell's 64-bit-aligned LDS address without its three low
+    // bits (CDNA5 ISA 10.11.4).
+    words[4] |= 1u << 18;
+    words[5] |= (tile.barrier_cell >> 3) & 0xffffu;
+  }
   words[6] = (tile.tensor_elements >> 16) | (1u << 16); // tensor_dim1 = 1.
   words[7] = (tile.tile_elements & 0xffffu) << 16;      // tile_dim0.
   words[8] = 1;                                         // tile_dim1.
@@ -373,7 +386,7 @@ TEST_F(Gfx1250RaceTest, vgpr_loadcnt_race) {
   ExpectRace(kVgprLoadcntRaceExpectation);
 }
 
-// --- The issuing wave must wait for TENSORCNT, and only TENSORCNT ---
+// --- Without an arrival, the issuing wave needs a TENSORcnt wait ---
 
 enum class WaitMode { Tensorcnt, None, OtherCounters };
 
@@ -420,7 +433,7 @@ TEST_F(Gfx1250RaceTest, tensor_load_other_counters_race) {
   ExpectRace(kTensorLoadThenReadRaceExpectation);
 }
 
-// --- Other waves need the issuing wave's wait and a barrier ---
+// --- Passing a completed tensor load to another wave through a barrier ---
 
 enum class SyncMode { WaitAndBarrier, WaitOnly, BarrierOnly };
 
@@ -474,6 +487,90 @@ TEST_F(Gfx1250RaceTest, tensor_load_cross_wave_no_tensorcnt_race) {
   RACE_HIP_CHECK(hipGetLastError());
   sync();
   ExpectRace(kTensorLoadThenReadRaceExpectation);
+}
+
+// --- The wave that issues a tensor load can poll its own completion ---
+//
+// Wave 0 issues X and Y, each with its own one-arrival cell, then polls only
+// X. The reader is either wave 0 itself or wave 1 after a workgroup barrier.
+// In both cases X is ready, but the poll says nothing about Y.
+constexpr uint32_t kXCell = 2 * kTileBytes;
+constexpr uint32_t kYCell = kXCell + sizeof(uint64_t);
+
+template <int ReaderWave>
+__global__ void tensor_load_own_phase_kernel(TensorDesc x, TensorDesc y, uint32_t read_offset,
+                                             int *dst) {
+  const int wave = waveIndex();
+  if (wave == 0) {
+    // Lanes 0 and 1 initialize one cell each. Zero encodes phase zero
+    // with one arrival required (COUNT - 1, CDNA5 ISA 11.2.2).
+    if (lane() < 2) {
+      const uint32_t cell = kXCell + lane() * sizeof(uint64_t);
+      asm volatile("ds_store_b64 %0, %1" ::"v"(cell), "v"(uint64_t{0}) : "memory");
+    }
+    waitDscnt();
+    tensorLoad(x);
+    tensorLoad(y);
+    // Bit 29 is the low phase bit at the count width rocjitsu models.
+    while ((__builtin_amdgcn_readfirstlane(ldsReadAndWait(kXCell)) & (1u << 29)) == 0)
+      asm volatile("s_sleep 1" ::: "memory");
+  }
+  if constexpr (ReaderWave == 1)
+    barrier();
+  if (wave == ReaderWave)
+    dst[lane()] = ldsReadAndWait(read_offset + lane() * kElementBytes);
+  // Keep the cleanup wait after the read in either wave order.
+  if constexpr (ReaderWave == 1)
+    barrier();
+  if (wave == 0)
+    waitTensorcnt<0>();
+}
+
+template <int ReaderWave> void readAfterOwnPhase(const int *src, uint32_t read_offset, int *dst) {
+  const auto x = describe({.global = src, .barrier_cell = kXCell});
+  const auto y = describe(
+      {.global = src + kTileElements, .lds_offset = kTileBytes, .barrier_cell = kYCell});
+  tensor_load_own_phase_kernel<ReaderWave>
+      <<<1, (ReaderWave + 1) * kWave, kYCell + sizeof(uint64_t)>>>(x, y, read_offset, dst);
+  RACE_HIP_CHECK(hipGetLastError());
+  RACE_HIP_CHECK(hipDeviceSynchronize());
+}
+
+void ExpectUnpolledTileRace(int reader_wave) {
+  const auto parsed = rocjitsu::test::parseRaceLogFromEnvironment();
+  ASSERT_TRUE(parsed.ok()) << parsed.error;
+  ASSERT_FALSE(parsed.records.empty());
+  for (const auto &record : parsed.records) {
+    const auto match = rocjitsu::test::matchRaceRecord(record, kTensorLoadThenReadRaceExpectation);
+    EXPECT_TRUE(match.ok()) << match.message();
+    EXPECT_EQ(record.wave, reader_wave);
+    EXPECT_GE(record.reg, kTileBytes);
+    EXPECT_LT(record.reg, 2 * kTileBytes);
+  }
+}
+
+TEST_F(Gfx1250RaceTest, tensor_load_own_phase) {
+  auto *dst = alloc<int>(kWave);
+  readAfterOwnPhase<0>(allocWithData<int>(2 * kTileElements), 0, dst);
+  ExpectNoRace();
+  ExpectValues(dst, range(0));
+}
+
+TEST_F(Gfx1250RaceTest, tensor_load_own_phase_other_tile_race) {
+  readAfterOwnPhase<0>(allocWithData<int>(2 * kTileElements), kTileBytes, alloc<int>(kWave));
+  ExpectUnpolledTileRace(0);
+}
+
+TEST_F(Gfx1250RaceTest, tensor_load_own_phase_then_barrier) {
+  auto *dst = alloc<int>(kWave);
+  readAfterOwnPhase<1>(allocWithData<int>(2 * kTileElements), 0, dst);
+  ExpectNoRace();
+  ExpectValues(dst, range(0));
+}
+
+TEST_F(Gfx1250RaceTest, tensor_load_own_phase_then_barrier_other_tile_race) {
+  readAfterOwnPhase<1>(allocWithData<int>(2 * kTileElements), kTileBytes, alloc<int>(kWave));
+  ExpectUnpolledTileRace(1);
 }
 
 // --- Double-buffered pipeline ---
