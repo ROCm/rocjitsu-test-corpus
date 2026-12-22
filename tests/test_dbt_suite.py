@@ -201,8 +201,12 @@ def test_discover_rejects_materialized_baseline_swap(tmp_path: Path):
         )
 
 
-def test_successful_translation_emits_valid_code_object(tmp_path: Path):
+@pytest.mark.parametrize("record_pairs", (False, True))
+def test_successful_translation_emits_valid_code_object(
+    tmp_path: Path, record_pairs: bool
+):
     corpus, config, translator, digest = _make_inputs(tmp_path)
+    pairs_root = tmp_path / "sha-pairs"
     cases = dbt.discover(
         TargetSpec("gfx1250"),
         [config],
@@ -210,6 +214,7 @@ def test_successful_translation_emits_valid_code_object(tmp_path: Path):
         translator=translator,
         timeout_seconds=1,
         allow_incomplete=False,
+        sha_pairs_root=pairs_root if record_pairs else None,
     )
     context = _run_context(tmp_path)
     result = dbt.build(cases[0], context, None)
@@ -218,6 +223,20 @@ def test_successful_translation_emits_valid_code_object(tmp_path: Path):
 
     assert cases[0].metadata["sha256"] == digest
     assert not context.artifact_directory.exists()
+
+    if not record_pairs:
+        assert not pairs_root.exists()
+        return
+
+    record = pairs_root / "gfx1250.b0-to-a0" / f"{digest}.json"
+    assert json.loads(record.read_text()) == {
+        "input_bytes": cases[0].path.stat().st_size,
+        "input_sha256": digest,
+        "output_bytes": len(minimal_code_object()),
+        "output_sha256": hashlib.sha256(minimal_code_object()).hexdigest(),
+    }
+    with pytest.raises(FileExistsError):
+        dbt.run(cases[0], result, context)
 
 
 def test_data_only_noop_accepts_unchanged_non_executable_code_object(
@@ -350,6 +369,7 @@ def test_translation_rejects_identity_rewrite_evidence(tmp_path: Path):
 
 def test_translation_rejects_rewrite_count_drift(tmp_path: Path):
     code_object = minimal_code_object()
+    pairs_root = tmp_path / "sha-pairs"
     corpus, config, translator, _digest = _make_inputs(
         tmp_path,
         translator_body=(
@@ -369,6 +389,7 @@ def test_translation_rejects_rewrite_count_drift(tmp_path: Path):
         translator=translator,
         timeout_seconds=1,
         allow_incomplete=False,
+        sha_pairs_root=pairs_root,
     )[0]
     context = _run_context(tmp_path)
     result = dbt.build(case, context, None)
@@ -378,6 +399,7 @@ def test_translation_rejects_rewrite_count_drift(tmp_path: Path):
         match="expected 1 source instructions requiring rewrite",
     ):
         dbt.run(case, result, context)
+    assert not pairs_root.exists()
 
 
 def test_translation_rejects_header_only_code_object(tmp_path: Path):

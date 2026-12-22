@@ -116,6 +116,7 @@ def pytest_generate_tests(metafunc):
                             package_lock_path=config.getoption("dbt_package_lock"),
                             timeout_seconds=config.getoption("dbt_timeout"),
                             memory_limit_mib=config.getoption("dbt_memory_limit_mib"),
+                            sha_pairs_root=config.getoption("dbt_sha_pairs"),
                             allow_incomplete=config.getoption(
                                 "dbt_allow_incomplete_corpus"
                             ),

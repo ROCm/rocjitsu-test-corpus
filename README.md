@@ -652,6 +652,14 @@ an xfailed object fails the suite. Only expected and unexpected failures write
 diagnostic logs. Successful output stays file-backed during validation and is
 deleted afterward.
 
+Use `--dbt-sha-pairs DIR` to record the bytes that passed validation. Each
+successful case writes a JSON record at
+`DIR/<target>.<input-revision>-to-<output-revision>/<input-sha256>.json`
+with `input_sha256`, `input_bytes`, `output_sha256`, and `output_bytes`.
+Give each run a fresh output directory. Before publishing a manifest, require
+a successful test run and check the records against the input manifest and
+expected failures.
+
 ### HIP file-size limits
 
 The standalone [file-limit matrix](corpus/runtime/file-limits/README.md) runs
