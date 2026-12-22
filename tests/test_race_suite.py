@@ -550,13 +550,17 @@ def test_run_cleans_up_sleeping_process_tree(
         for pid_file in case_dir.glob("*.pid"):
             pid = int(pid_file.read_text())
             if _process_is_running(pid):
-                os.kill(pid, signal.SIGKILL)
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass  # Exited after the check.
 
 
 def _process_is_running(pid: int) -> bool:
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
+        # The process can disappear before open (ENOENT) or before read (ESRCH).
         return False
     return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
