@@ -110,6 +110,14 @@ def add_pytest_options(parser) -> None:
         ),
     )
     parser.addoption(
+        "--dbt-sha-pairs",
+        type=Path,
+        help=(
+            "Write SHA-256 pairs for validated objects under a fresh output "
+            "directory, grouped by translation profile."
+        ),
+    )
+    parser.addoption(
         "--dbt-timeout",
         action="store",
         type=float,
@@ -205,6 +213,7 @@ def discover(
     llvm_objdump: str | Path | None = None,
     expected_failures_path: str | Path | None = None,
     expected_rewrites_path: str | Path | None = None,
+    sha_pairs_root: Path | None = None,
     package_lock_path: str | Path | None = None,
 ) -> list[CorpusCase]:
     matching_configs = [
@@ -311,6 +320,9 @@ def discover(
             else target_config["memory_limit_mib"]
         )
         profile = f"{target.target}.{input_revision}-to-{output_revision}"
+        sha_pairs_directory = (
+            sha_pairs_root / profile if sha_pairs_root is not None else None
+        )
         for digest, object_path in objects.items():
             expected_failure = expected_failures.get(digest)
             discovered.append(
@@ -335,6 +347,7 @@ def discover(
                         "target_config": target_config,
                         "expected_failure": expected_failure,
                         "expected_rewrite": expected_rewrites.get(digest),
+                        "sha_pairs_directory": sha_pairs_directory,
                         "memory_limit_bytes": int(selected_memory_limit * 1024 * 1024),
                         "timeout_seconds": selected_timeout,
                     },
@@ -393,6 +406,7 @@ def run(case: CorpusCase, build_result: BuildResult, context: RunContext) -> Non
     timeout_seconds = case.metadata["timeout_seconds"]
     memory_limit_bytes = case.metadata["memory_limit_bytes"]
     expected_failure = case.metadata["expected_failure"]
+    sha_pairs_directory = case.metadata.get("sha_pairs_directory")
     with (
         tempfile.NamedTemporaryFile(suffix=".hsaco") as stdout_file,
         tempfile.TemporaryFile() as stderr_file,
@@ -503,6 +517,8 @@ def run(case: CorpusCase, build_result: BuildResult, context: RunContext) -> Non
                 digest,
                 allow_data_only=data_only_noop,
             )
+            if sha_pairs_directory is not None:
+                output_sha256 = hashlib.sha256(output).hexdigest()
         _validate_with_llvm_objdump(
             Path(stdout_file.name),
             Path(case.build["llvm_objdump"]),
@@ -520,6 +536,18 @@ def run(case: CorpusCase, build_result: BuildResult, context: RunContext) -> Non
             memory_limit_bytes=memory_limit_bytes,
             expected_rewrite=expected_rewrite,
         )
+    if sha_pairs_directory is not None:
+        sha_pairs_directory.mkdir(parents=True, exist_ok=True)
+        pair = {
+            "input_bytes": len(source),
+            "input_sha256": digest,
+            "output_bytes": stdout_size,
+            "output_sha256": output_sha256,
+        }
+        pair_path = sha_pairs_directory / f"{digest}.json"
+        with pair_path.open("x", encoding="utf-8") as stream:
+            json.dump(pair, stream)
+            stream.write("\n")
 
 
 def _validate_rewrite_applied(
