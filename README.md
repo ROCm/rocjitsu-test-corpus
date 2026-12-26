@@ -7,6 +7,7 @@ for rocjitsu regression coverage. The main pytest entrypoint is `tests/test_corp
 
 ```text
 corpus/
+  iris/       Multi-GPU cases and runner for an external Iris source tree.
   iree/       IREE run-module cases and target configs.
   kernels/    HIP kernel reproducers, CMake runners, and vendored sources.
   dbt/        Offline DBT translation profiles.
@@ -76,8 +77,10 @@ selections. Accepted inputs do not by themselves establish case qualification.
   `cases.toml`. See the [regeneration and check workflow](corpus/race/README.md).
 
 `tests/test_corpus.py` discovers and runs the `iree`, `kernels`, `dbt`,
-`semantics`, `llama`, `vulkan`, `race`, `aql`, and `pm4` suites. By default it
+`semantics`, `llama`, `vulkan`, `race`, `aql`, `pm4`, and `iris` suites. By default it
 uses target `gfx1201` and selects `iree` and `kernels`. The other suites are opt-in.
+The [Iris suite](corpus/iris/README.md) exercises collective, fused GEMM and
+application benchmarks with two or eight GPUs.
 
 ### rocjitsu race-detector integration
 
@@ -354,7 +357,7 @@ Useful selectors:
 
 - `--target <gfx target>`: target to run, for example `gfx942`, `gfx950`,
   `gfx1201`, or `gfx1250`.
-- `--suite <iree|kernels|dbt|semantics|llama|vulkan|race|aql|pm4>`: include a suite. Repeat or
+- `--suite <iree|kernels|dbt|semantics|llama|vulkan|race|aql|pm4|iris>`: include a suite. Repeat or
   pass comma-separated values.
 - `--exclude-suite <suite>`: exclude a suite.
 - `--backend <backend>`: include a kernel backend such as `hipkittens`.

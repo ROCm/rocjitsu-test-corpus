@@ -28,7 +28,7 @@ def pytest_addoption(parser):
         action="append",
         default=[],
         help=(
-            "Suite selector (iree, kernels, dbt, semantics, llama, race, "
+            "Suite selector (iree, iris, kernels, dbt, semantics, llama, race, "
             "vulkan, aql, pm4, system-cts). "
             "Repeat or pass "
             "comma-separated values."
@@ -93,6 +93,11 @@ def pytest_addoption(parser):
             "Shell-style command prefix for suite runtime commands, for example "
             "'rocjitsu --config /path/to/config.json --'."
         ),
+    )
+    parser.addoption(
+        "--iris-python",
+        metavar="EXECUTABLE",
+        help="Python interpreter for Iris workers. Defaults to the pytest interpreter.",
     )
     parser.addoption(
         "--comparison-run-wrapper",
