@@ -1,0 +1,16 @@
+{
+  "gfx1100": {
+    "guitar_hero_rdna3": "57e37ede81a19d4e3890fa12797272a1777ffea1afa4f7558b99a40085b4961d",
+    "guitar_hero_rdna3_wave64": "a13959ee5c83337209b137796d7f14118c823fdf046d92e9c7c79c75077b8eaa"
+  },
+  "gfx1201": {
+    "guitar_hero": "bacfdff078467f7a4bf9d972cfd2b54a73d1ec63598133bd4736255d9124acbd",
+    "guitar_hero_wave64": "e74f6cafc160c141e16262c9c77e6ef5b8eca7d934b41625b976b4115aee8546"
+  },
+  "gfx942": {
+    "guitar_hero_cdna3": "8c413f07ea98fde386fde2772cdaa43945d7c66eb3fbd411763ecd481802af89"
+  },
+  "gfx950": {
+    "guitar_hero_cdna4": "794ad4f128c669b078cb16c84e0076f71144e46a2fab7fdb1b4ea0562979af5a"
+  }
+}

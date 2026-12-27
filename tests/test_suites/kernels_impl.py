@@ -4,6 +4,7 @@ This file contains kernel case schema validation, CMake build orchestration,
 input generation, runner execution, and output validation logic.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -21,6 +22,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 KERNELS_ROOT = REPO_ROOT / "corpus" / "kernels"
 KERNEL_CORPUS_ROOT = KERNELS_ROOT
 DEFAULT_CONFIGS = tuple(sorted((KERNEL_CORPUS_ROOT / "configs").glob("*.json")))
+GUITAR_HERO_HARDWARE_DIGESTS = (
+    KERNEL_CORPUS_ROOT / "cases/guitar-hero/hardware-digests.json"
+)
 SUPPORTED_PROJECTS = {"hip-matmul", "hip-stream-k", "hipkittens", "rocblas", "guitar-hero"}
 SUPPORTED_CASE_KINDS = {"cmake_executable"}
 SUPPORTED_VALIDATION_KINDS = {"exit_code"}
@@ -488,14 +492,34 @@ def run_executable(
         command.extend(["--input", f"{input_name}={input_path}"])
     command.extend(_command_args(case["run"].get("args", [])))
     expected_exit_code = int(case["validation"]["pass_exit_code"])
-    _run_command(
+    env = command_environment(target_config, case["run"].get("env", {}))
+    expected_digest = None
+    if (
+        case["project"] == "guitar-hero"
+        and env.get("ROCJITSU_GUITAR_HERO_CHECK_DIGESTS") == "1"
+    ):
+        target = target_config["target"]
+        baselines = load_json(GUITAR_HERO_HARDWARE_DIGESTS)
+        if target in baselines:
+            expected_digest = baselines[target][case["name"]]
+            command.append("--dump-digests")
+
+    log_path = run_dir / "run.log"
+    stdout = _run_command(
         command,
         cwd=build_dir,
-        log_path=run_dir / "run.log",
+        log_path=log_path,
         phase="run",
-        env=command_environment(target_config, case["run"].get("env", {})),
+        env=env,
         expected_returncode=expected_exit_code,
     )
+    if expected_digest is not None:
+        actual_digest = hashlib.sha256(stdout.encode("utf-8")).hexdigest()
+        if actual_digest != expected_digest:
+            raise RuntimeError(
+                f"Guitar Hero hardware digest mismatch for {case['name']} on {target}. "
+                f"Expected {expected_digest}, got {actual_digest}. See {log_path}."
+            )
 
 
 def run_wrapper_command(run_wrapper, target_config):
@@ -738,6 +762,8 @@ def _run_command(
                 ]
             )
         )
+
+    return stdout
 
 
 def _resolve_command(command):

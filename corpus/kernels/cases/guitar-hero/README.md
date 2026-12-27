@@ -6,11 +6,12 @@ workgroup has 64 work-items and owns its memory; workgroups never depend on
 another workgroup or CU. The code has no simulator dependency and also runs on
 matching hardware.
 
-This version provides execution and performance smokes. It ships no saved
-expected outputs and does not establish ISA correctness. The harness checks HIP
-errors and compares every workgroup's checkpoint words with group zero in the
-same launch. With one workgroup, success means the launch and output copy
-completed. Identical incorrect results across all groups are not detected.
+By default, this version provides execution and performance smokes without
+checking saved expected outputs, so it does not establish ISA correctness. The
+harness checks HIP errors and compares every workgroup's checkpoint words with
+group zero in the same launch. With one workgroup, success means the launch and
+output copy completed. Identical incorrect results across all groups are not
+detected. An opt-in hardware digest check is described below.
 
 ## Variants
 
@@ -77,15 +78,14 @@ python -m pytest tests/test_guitar_hero_contracts.py tests/test_kernels_discover
 Each checkpoint folds sixteen result words per work-item into two rolling
 32-bit lane hashes. `checkpoints.inc` is the ordered name/count table compiled
 into the harness: it determines output allocation, labels and checkpoint indices.
-It contains no expected results. Host contracts check that its count and the
-assembly's checkpoint IDs and per-group output stride agree.
+Host contracts check that its count agrees with the assembly's checkpoint IDs
+and per-group output stride.
 
 The group comparison uses the lane hash words directly. A mismatch reports the
 seed, workgroup and first checkpoint differing from group zero. Later hashes
 retain earlier history. All three fixed seeds run by default. For external
 comparison, `--dump-digests` folds group zero's 64 lanes in order into two 64-bit
-words and prints one row per seed/checkpoint. These are diagnostic values;
-hash collisions are possible and no captured file is treated as an oracle.
+words and prints one row per seed/checkpoint.
 
 ```sh
 "$gh_exe" --dump-digests > run.digests
@@ -97,8 +97,29 @@ Raw dumps show v16–v31 at the checkpoint for each work-item and require one
 workgroup. Earlier values folded into the hashes are not retained. A dump may
 be combined with a stop at or after its checkpoint. Stopping exercises only
 a prefix. A one-group rerun may not reproduce a scheduling-dependent failure.
-Hardware and simulator digests can differ; resolving those differences is
-separate from this smoke workload.
+
+### Compare against hardware
+
+Set `ROCJITSU_GUITAR_HERO_CHECK_DIGESTS=1` on the pytest invocation to check
+hardware parity during the existing one-group and seven-group smoke runs. For
+example, with a Rocjitsu config for the selected target:
+
+```sh
+ROCJITSU_GUITAR_HERO_CHECK_DIGESTS=1 \
+python -m pytest tests/test_corpus.py --target "$gh_target" --suite kernels \
+  --case "$gh_case" \
+  --run-wrapper "rocjitsu --bit-exact --config /path/to/target.json --"
+```
+
+The corpus adds `--dump-digests`, checks the runner's exit code, and compares
+the SHA-256 of the full digest stream. Each stream covers all three seeds. On
+a mismatch, `run.log` contains the simulated checkpoint output.
+
+`hardware-digests.json` contains the SHA-256 of stdout from native
+`--dump-digests` runs on `gfx942`, `gfx950`, `gfx1100`, and `gfx1201`.
+For each case, native runs with one and seven workgroups produced identical
+streams. The corpus checks both runs against that baseline separately. Targets
+without a baseline still run the regular smoke checks.
 
 ## Execution scope
 
