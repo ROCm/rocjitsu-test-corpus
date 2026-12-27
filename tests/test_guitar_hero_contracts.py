@@ -18,6 +18,9 @@ def test_checkpoint_layout(manifest):
     case = manifest.parent
     metadata = json.loads(manifest.read_text())
     name = metadata["name"]
+    if metadata["supported_targets"] in (["gfx1100"], ["gfx1151"]):
+        check_gfx11_checkpoint_layout(case, metadata)
+        return
     source = (
         case.parent / "guitar_hero_rdna4.s"
         if metadata["supported_targets"] == ["gfx1201"]
@@ -43,6 +46,36 @@ def test_checkpoint_layout(manifest):
         assert ".wavefront_size: 32" in assembly
         assert ".private_segment_fixed_size: 192" in assembly
         assert ".group_segment_fixed_size: 8192" in assembly
+
+
+def check_gfx11_checkpoint_layout(case, metadata):
+    name = metadata["name"]
+    rdna35 = metadata["supported_targets"] == ["gfx1151"]
+    shared = name.replace("rdna35", "rdna3")
+    source = (CASES / shared / f"{shared}.s").read_text()
+    runner = (case / "runner.cpp").read_text()
+    assert f"gh_entry {name}\n" in source
+    assert f"gh_descriptor {name}, {metadata['supported_targets'][0]}\n" in source
+    assert f'"{name}.hsaco"' in runner
+
+    base = re.findall(r'"([^"]+)"', (CASES / shared / "checkpoints.inc").read_text())
+    extra = re.findall(r'"([^"]+)"', (CASES / "rdna35_checkpoints.inc").read_text())
+    assert f".set GH_CHECKPOINT_COUNT, {len(base)} + {len(extra)}*GH_RDNA35" in source
+    assert re.search(r"^s_mul_i32 s12, (s2|s48), GH_CHECKPOINT_COUNT\*512$", source, re.M)
+    if rdna35:
+        assert f'#include "{shared}/checkpoints.inc"' in runner
+        assert '#include "rdna35_checkpoints.inc"' in runner
+    else:
+        assert '#include "checkpoints.inc"' in runner
+        assert "rdna35_checkpoints.inc" not in runner
+    start = '.if GH_RDNA35\n.include "rdna35_scalar.inc"\n'
+    before, block = source.split(start)
+    scalar, after = block.split(".endif", 1)
+    selected = before + (scalar if rdna35 else "") + after
+    names = base + (extra if rdna35 else [])
+    ids = [int(n) for n in re.findall(r"^checkpoint (\d+)$", selected, re.M)]
+    assert ids == list(range(len(names)))
+    assert len(set(names)) == len(names)
 
 
 def test_cdna5_scheduling_contract():

@@ -35,3 +35,11 @@ s_waitcnt_vscnt null, 0
 s_endpgm
 .Lcontinue\@:
 .endm
+
+.macro gh_entry name
+.protected \name
+.globl \name
+.type \name,@function
+.p2align 8
+\name:
+.endm

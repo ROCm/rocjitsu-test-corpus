@@ -1,15 +1,17 @@
-; gfx1100, wave32, exactly 64 work-items per independent workgroup.
+; gfx1100 and gfx1151, wave32, exactly 64 work-items per independent workgroup.
 ; v0=local id, v1:2=integer inputs, v3=lane, v4:6=finite FP inputs.
 ; v16:31=checkpoint results, v32:47=matrix operands, v60:61=rolling digest.
 ; s4:5=group output, s6:7=optional raw checkpoint, s8=seed, s9=trace id.
+.ifdef GH_RDNA35
+.amdgcn_target "amdgcn-amd-amdhsa--gfx1151"
+.else
 .amdgcn_target "amdgcn-amd-amdhsa--gfx1100"
+.set GH_RDNA35, 0
+.endif
+.set GH_CHECKPOINT_COUNT, 666 + 5*GH_RDNA35
 .amdhsa_code_object_version 6
 
 .text
-.protected guitar_hero_rdna3
-.globl guitar_hero_rdna3
-.p2align 8
-.type guitar_hero_rdna3,@function
 ; Boundary-probe helpers for the existing checkpoints.
 
 ; Dependent source-format probes for gfx1100. Each macro folds incoming
@@ -989,7 +991,11 @@ s_mov_b32 exec_lo, -1
 
 .include "rdna3_checkpoint.inc"
 .include "rdna3_wmma.inc"
-guitar_hero_rdna3:
+.if GH_RDNA35
+gh_entry guitar_hero_rdna35
+.else
+gh_entry guitar_hero_rdna3
+.endif
 s_mov_b32 s48, s2
 s_load_b128 s[4:7], s[0:1], 0
 s_load_b64 s[8:9], s[0:1], 16
@@ -997,7 +1003,7 @@ s_load_b32 s11, s[0:1], 24
 s_waitcnt lgkmcnt(0)
 ; With two user SGPRs, gfx11 delivers workgroup id X in s2.
 ; Preserve it before the instruction sweep reuses the input registers.
-s_mul_i32 s12, s48, 340992
+s_mul_i32 s12, s48, GH_CHECKPOINT_COUNT*512
 s_add_u32 s4, s4, s12
 s_addc_u32 s5, s5, 0
 v_mul_lo_u32 v1, 0x2c9277b5, v0
@@ -24422,15 +24428,30 @@ checkpoint 664
 gh_float_atomics 1100, 32, s48
 checkpoint 665
 
+.if GH_RDNA35
+.include "rdna35_scalar.inc"
+gh_scalar_arithmetic f32, 0xbfc00000, 0x40100000
+checkpoint 666
+gh_scalar_arithmetic f16, 0xbe00, 0x4080
+checkpoint 667
+gh_scalar_conversions
+checkpoint 668
+gh_scalar_compare f32, 0x7fc00000
+checkpoint 669
+gh_scalar_compare f16, 0x7e00
+checkpoint 670
+.endif
+
 
 .Lfinish:
 s_waitcnt_vscnt null, 0
 s_endpgm
 .Lend:
-.size guitar_hero_rdna3, .Lend-guitar_hero_rdna3
+.macro gh_descriptor name, gpu
+.size \name, .Lend-\name
 .rodata
 .p2align 6
-.amdhsa_kernel guitar_hero_rdna3
+.amdhsa_kernel \name
   .amdhsa_group_segment_fixed_size 4096
   .amdhsa_private_segment_fixed_size 64
   .amdhsa_kernarg_size 40
@@ -24456,10 +24477,10 @@ s_endpgm
 .amdgpu_metadata
 ---
 amdhsa.version: [1, 2]
-amdhsa.target: amdgcn-amd-amdhsa--gfx1100
+amdhsa.target: amdgcn-amd-amdhsa--\gpu
 amdhsa.kernels:
-  - .name: guitar_hero_rdna3
-    .symbol: guitar_hero_rdna3.kd
+  - .name: \name
+    .symbol: \name\().kd
     .kernarg_segment_size: 40
     .kernarg_segment_align: 8
     .group_segment_fixed_size: 4096
@@ -24478,4 +24499,10 @@ amdhsa.kernels:
       - { .name: workspace, .offset: 32, .size: 8, .value_kind: global_buffer, .address_space: global }
 ...
 .end_amdgpu_metadata
+.endm
+.if GH_RDNA35
+gh_descriptor guitar_hero_rdna35, gfx1151
+.else
+gh_descriptor guitar_hero_rdna3, gfx1100
+.endif
 .section .note.GNU-stack,"",@progbits

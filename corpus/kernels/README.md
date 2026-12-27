@@ -20,6 +20,11 @@ Collected kernel cases:
 
 - [guitar-hero](cases/guitar-hero/README.md): assembly instruction, divergence
   and checkpoint smokes for independent compute workgroups.
+- [vgpr-pool](cases/vgpr-pool/): one 512-thread CU-mode workgroup on gfx1151.
+  Each thread keeps 192 VGPRs live across a barrier. The host checks each
+  value after the barrier. Eight Wave32 waves or four Wave64 waves per SIMD
+  consume 1,536 Wave32 registers. This checks that a full pool fits. Rejection
+  of oversized groups belongs in simulator tests because they can stall a GPU.
 - `hip-stream-k/`:
   - `simple_streamk`
   - `two_tile_streamk`
@@ -41,6 +46,9 @@ Collected kernel cases:
 | `guitar-hero/guitar_hero_rdna4/guitar_hero_wave64` | `gfx1201`, wave64 | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_rdna3` | `gfx1100`, wave32 | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_rdna3_wave64` | `gfx1100`, wave64 | Launch and workgroup-consistency smoke |
+| `guitar-hero/guitar_hero_rdna35` | `gfx1151`, wave32 | Launch and workgroup-consistency smoke |
+| `guitar-hero/guitar_hero_rdna35_wave64` | `gfx1151`, wave64 | Launch and workgroup-consistency smoke |
+| `vgpr-pool` | `gfx1151`, wave32 and wave64 | CPU check of all 512 × 192 register values |
 | `guitar-hero/guitar_hero_cdna3` | `gfx942`, wave64 | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_cdna4` | `gfx950`, wave64 | Launch and workgroup-consistency smoke |
 | `guitar-hero/guitar_hero_cdna5` | `gfx1250`, wave32 | Launch and workgroup-consistency smoke |
@@ -187,7 +195,7 @@ corpus: HIP runtime, rocPRIM/rocThrust, rocBLAS, and hipBLAS.
 `OFF` when configuring a smaller build and enable individual backends with the
 options below.
 
-`KERNEL_CORPUS_ENABLE_GUITAR_HERO=ON` needs `hip` and the SDK assembler and `ld.lld`.
+`KERNEL_CORPUS_ENABLE_GUITAR_HERO=ON` and `KERNEL_CORPUS_ENABLE_VGPR_POOL=ON` need `hip` and the SDK assembler and `ld.lld`.
 `KERNEL_CORPUS_ENABLE_HIP_STREAMK=ON` needs `hip`, `rocThrust`/`rocPRIM`, and
 `rocBLAS` for validation.
 `KERNEL_CORPUS_ENABLE_HIP_MATMUL=ON` needs `hip`.

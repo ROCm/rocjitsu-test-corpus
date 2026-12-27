@@ -34,6 +34,19 @@ non-overlapping eight-byte rows reproduced the swap. The rolling digests
 diverge through checkpoint 683 for all three seeds. For seed index 0,
 raw register dumps agree again from checkpoint 659 onward.
 
+## RDNA3.5
+
+Both gfx1151 cases use the GFX11 routing and wait sequences from gfx1100,
+including the half-wave swap for Wave64 lane shuffles. The Wave32 sweep
+retains all 666 RDNA3 checkpoints. Wave64 starts with the smaller 16-checkpoint
+classification, matrix, cross-lane and atomic sweep.
+
+The last five checkpoints in each wave mode exercise scalar FP32 and FP16
+arithmetic with empty and full EXEC, half conversion and packing, signed and
+unsigned integer conversions, and 14 comparison predicates per precision.
+Each comparison mask records the predicates in instruction order, with the
+first predicate in bit 13. The two masks use zero and a quiet NaN against one.
+
 ## RDNA3
 
 The gfx1100 wave32 port was exercised on W7900 during development. Its audit

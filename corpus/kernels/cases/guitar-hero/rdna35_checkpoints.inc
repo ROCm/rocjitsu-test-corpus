@@ -1,0 +1,5 @@
+"scalar_arithmetic_f32",
+"scalar_arithmetic_f16",
+"scalar_conversions",
+"scalar_compare_f32",
+"scalar_compare_f16",

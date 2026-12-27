@@ -43,14 +43,14 @@ def guitar_hero_cases(target):
     ]
 
 
-@pytest.mark.parametrize("target", ["gfx1100", "gfx1201", "gfx950", "gfx1250"])
+@pytest.mark.parametrize("target", ["gfx1100", "gfx1151", "gfx1201", "gfx950", "gfx1250"])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_cached_build_preserves_runtime_arguments_and_logs(
     kernel_session, target, reverse
 ):
     context, manager, commands = kernel_session
     cases = guitar_hero_cases(target)
-    assert len(cases) == (4 if target in ("gfx1100", "gfx1201") else 2)
+    assert len(cases) == (4 if target in ("gfx1100", "gfx1151", "gfx1201") else 2)
     if reverse:
         cases.reverse()
     builds = defaultdict(list)
@@ -74,6 +74,28 @@ def test_cached_build_preserves_runtime_arguments_and_logs(
         assert log_path.parent.name == variant
         assert log_path.parent.parent.name == case.path.parent.name
         assert log_path.read_text().endswith(f"--groups {groups}")
+
+
+def test_gfx1151_vgpr_pool(kernel_session):
+    context, manager, commands = kernel_session
+    root = kernels.legacy_kernels.KERNEL_CORPUS_ROOT
+    configs = kernels.load_target_configs([root / "configs/gfx1151.json"])
+    cases = [
+        case for case in kernels.discover(TargetSpec("gfx1151"), configs)
+        if case.backend == "vgpr-pool"
+    ]
+    assert {case.run["variant"] for case in cases} == {"wave32", "wave64"}
+    for case in cases:
+        kernels.run(case, manager.ensure_built(case, kernels), context)
+    assert sum(phase == "build" for _, _, phase, _, _ in commands) == 1
+    assert {argv[-1] for argv, _, phase, _, _ in commands if phase == "run"} == {"32", "64"}
+
+    source = (root / "cases/vgpr-pool/vgpr_pool.s").read_text()
+    assert ".amdhsa_workgroup_processor_mode 0" in source
+    assert ".amdhsa_next_free_vgpr 192" in source
+    assert ".vgpr_count: 192" in source
+    assert ".reqd_workgroup_size: [512, 1, 1]" in source
+    assert source.index("fill %r") < source.index("s_barrier") < source.index("save %r")
 
 
 def test_cached_build_preserves_runtime_inputs_environment_and_validation(

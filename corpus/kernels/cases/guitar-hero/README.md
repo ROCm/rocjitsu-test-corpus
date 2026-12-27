@@ -20,6 +20,8 @@ completed. Identical incorrect results across all groups are not detected.
 | [guitar_hero_wave64](guitar_hero_rdna4/guitar_hero_wave64/) | gfx1201 | 64 | 684 |
 | [guitar_hero_rdna3](guitar_hero_rdna3/) | gfx1100 | 32 | 666 |
 | [guitar_hero_rdna3_wave64](guitar_hero_rdna3_wave64/) | gfx1100 | 64 | 16 |
+| [guitar_hero_rdna35](guitar_hero_rdna35/) | gfx1151 | 32 | 671 |
+| [guitar_hero_rdna35_wave64](guitar_hero_rdna35_wave64/) | gfx1151 | 64 | 21 |
 | [guitar_hero_cdna3](guitar_hero_cdna3/) | gfx942 | 64 | 61 |
 | [guitar_hero_cdna4](guitar_hero_cdna4/) | gfx950 | 64 | 1270 |
 | [guitar_hero_cdna5](guitar_hero_cdna5/) | gfx1250 | 32 | 888 |
@@ -28,6 +30,9 @@ Each case contains a manifest, checkpoint names and a small runner configuration
 All runners use [runner.hpp](runner.hpp). The RDNA4 entries share
 [guitar_hero_rdna4.s](guitar_hero_rdna4/guitar_hero_rdna4.s) and one code object,
 assembled separately in each strict wave mode to retain operand validation.
+The gfx1151 variants assemble the corresponding gfx1100 source for RDNA3.5
+and append five scalar floating-point checkpoints. The separate
+[VGPR pool test](../vgpr-pool/) checks CU-mode register capacity.
 The gfx1100 wave64 entry shares the RDNA3 checkpoint code and exercises
 classification, ordered equality, and floating-point WMMA. The gfx942 variant covers
 FP16, FP32, and FP64 math, FP16 dot, and dense and sparse MFMA. Building requires
