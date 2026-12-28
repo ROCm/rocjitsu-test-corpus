@@ -1,0 +1,15 @@
+{
+  "config_name": "gfx908",
+  "target": "gfx908",
+  "cases": [
+    "lds_waw_src2_same_value",
+    "lds_waw_src2_source_differs",
+    "lds_waw_src2_destination_differs",
+    "lds_src2_add_destination_race"
+  ],
+  "lds_waw_tests": [
+    "lds_waw_src2_same_value",
+    "lds_waw_src2_source_differs",
+    "lds_waw_src2_destination_differs"
+  ]
+}
