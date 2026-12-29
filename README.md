@@ -140,6 +140,12 @@ Select the ordering pair with
 `--case RaceTest.vmem_gfx942_atomic_valu_overwrite_race`, substituting gfx950 or
 gfx1151 to test those targets.
 
+The gfx1250 `tensor_load_own_phase` cases load two tiles, X and Y, with a
+separate LDS barrier cell for each. The issuing wave polls only X's phase.
+It can then read X or pass X to another wave through a workgroup barrier.
+Both readers must still get a race report for Y. In each pair, changing the
+LDS read offset is the only difference between the safe and racy cases.
+
 The gfx1250 program covers tensor DMA (`tensor_load_to_lds`,
 `tensor_store_from_lds`). Each race case is a synchronized case with one step
 removed or changed: the issuing wave's `s_wait_tensorcnt`, another wave's
