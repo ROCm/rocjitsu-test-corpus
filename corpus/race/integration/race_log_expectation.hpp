@@ -66,6 +66,10 @@ struct RaceRecord {
   int lane = -1;
   std::string workgroup;
   std::string conflict;
+  std::string address;
+  std::string producer_workgroup;
+  int producer_wave = -1;
+  int producer_lane = -1;
   std::string message;
 };
 
@@ -151,8 +155,10 @@ public:
         return error;
     }
 
-    if (!std::ranges::all_of(seen_, [](bool seen) { return seen; }))
-      return lineError(line_number_, "RACE header is missing one or more required fields");
+    for (std::size_t index = 0; index < fields_.size(); ++index) {
+      if (fields_[index].required && !seen_[index])
+        return lineError(line_number_, "RACE header is missing one or more required fields");
+    }
     return std::nullopt;
   }
 
@@ -163,19 +169,24 @@ private:
     std::string_view key;
     std::string RaceRecord::*string_member;
     int RaceRecord::*integer_member;
+    bool required;
   };
 
-  inline static constexpr std::array<FieldDescriptor, 10> fields_{{
-      {"kernel", &RaceRecord::kernel, nullptr},
-      {"symbol", &RaceRecord::symbol, nullptr},
-      {"dispatch", nullptr, &RaceRecord::dispatch},
-      {"type", &RaceRecord::type, nullptr},
-      {"access", &RaceRecord::access, nullptr},
-      {"reg", nullptr, &RaceRecord::reg},
-      {"wave", nullptr, &RaceRecord::wave},
-      {"lane", nullptr, &RaceRecord::lane},
-      {"wg", &RaceRecord::workgroup, nullptr},
-      {"conflict", &RaceRecord::conflict, nullptr},
+  inline static constexpr std::array<FieldDescriptor, 14> fields_{{
+      {"kernel", &RaceRecord::kernel, nullptr, true},
+      {"symbol", &RaceRecord::symbol, nullptr, true},
+      {"dispatch", nullptr, &RaceRecord::dispatch, true},
+      {"type", &RaceRecord::type, nullptr, true},
+      {"access", &RaceRecord::access, nullptr, true},
+      {"reg", nullptr, &RaceRecord::reg, true},
+      {"wave", nullptr, &RaceRecord::wave, true},
+      {"lane", nullptr, &RaceRecord::lane, true},
+      {"wg", &RaceRecord::workgroup, nullptr, true},
+      {"conflict", &RaceRecord::conflict, nullptr, true},
+      {"address", &RaceRecord::address, nullptr, false},
+      {"producer_wg", &RaceRecord::producer_workgroup, nullptr, false},
+      {"producer_wave", nullptr, &RaceRecord::producer_wave, false},
+      {"producer_lane", nullptr, &RaceRecord::producer_lane, false},
   }};
 
   [[nodiscard]] std::optional<std::string> parseField(std::string_view key,

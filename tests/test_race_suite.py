@@ -26,7 +26,7 @@ def _isolate_case_timeout(monkeypatch) -> None:
 
 def test_configs_preserve_every_moved_gtest() -> None:
     configs = race.load_target_configs(race.default_config_files())
-    expected_counts = {"gfx942": 14, "gfx950": 95, "gfx1151": 35, "gfx1250": 175}
+    expected_counts = {"gfx942": 14, "gfx950": 95, "gfx1151": 35, "gfx1250": 186}
 
     for target, expected_count in expected_counts.items():
         cases = race.discover(make_target_spec(target), configs)
@@ -110,8 +110,9 @@ def test_materialize_config_adds_required_race_plugin(
     assert value["sinks"] == {"types": ["file"], "dir": str(sink)}
 
 
+@pytest.mark.parametrize("field", ["lds_waw_tests", "global_memory_tests"])
 @pytest.mark.parametrize(
-    "waw_tests",
+    "names",
     [
         "vgpr_waitcnt",
         [1],
@@ -120,18 +121,34 @@ def test_materialize_config_adds_required_race_plugin(
         ["misspelled_case"],
     ],
 )
-def test_config_rejects_invalid_lds_waw_tests(tmp_path: Path, waw_tests) -> None:
-    with pytest.raises(ValueError, match="lds_waw_tests"):
-        _configs_with_exclusions(tmp_path, "gfx950", lds_waw_tests=waw_tests)
+def test_config_rejects_invalid_opt_in_cases(tmp_path: Path, field, names) -> None:
+    with pytest.raises(ValueError, match=field):
+        _configs_with_exclusions(tmp_path, "gfx1250", **{field: names})
 
 
-def test_run_enables_lds_waw_only_for_listed_cases(tmp_path: Path, monkeypatch) -> None:
+def test_global_memory_requires_gfx1250(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="global_memory_tests.*gfx1250"):
+        _configs_with_exclusions(
+            tmp_path, "gfx950", global_memory_tests=["vgpr_waitcnt_race"]
+        )
+
+
+@pytest.mark.parametrize(
+    "target,field,options",
+    [
+        ("gfx950", "lds_waw_tests", {"lds_waw": True}),
+        ("gfx1250", "global_memory_tests", {"global_max_records": 4096}),
+    ],
+)
+def test_run_enables_check_only_for_listed_cases(
+    tmp_path: Path, monkeypatch, target, field, options
+) -> None:
     configs = _configs_with_exclusions(
-        tmp_path, "gfx950", lds_waw_tests=["vgpr_waitcnt_race"]
+        tmp_path, target, **{field: ["vgpr_waitcnt_race"]}
     )
-    default_case, waw_case = race.discover(make_target_spec("gfx950"), configs)
+    default_case, opt_in_case = race.discover(make_target_spec(target), configs)
     base = tmp_path / "base.json"
-    _write_base_config(base, "gfx950")
+    _write_base_config(base, target)
     monkeypatch.setenv("ROCJITSU_RACE_CONFIG", str(base))
     context = RunContext(
         repo_root=race.REPO_ROOT,
@@ -154,11 +171,11 @@ def test_run_enables_lds_waw_only_for_listed_cases(tmp_path: Path, monkeypatch) 
     build_result = BuildResult(build_dir=None, executable_path=tmp_path / "race-test")
 
     race.run(default_case, build_result, context)
-    race.run(waw_case, build_result, context)
+    race.run(opt_in_case, build_result, context)
 
     assert seen_plugins == {
         "vgpr_waitcnt": {"race": {}},
-        "vgpr_waitcnt_race": {"race": {"lds_waw": True}},
+        "vgpr_waitcnt_race": {"race": options},
     }
 
 

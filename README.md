@@ -249,6 +249,16 @@ named cases. The gfx950 WAW tests cover unordered writes of different values
 and identical values, plus a barrier-ordered control. The identical-value
 report is a documented false positive pending value-aware filtering.
 
+The gfx1250 `global_memory_tests` list sets `plugins.race.global_max_records`
+to 4096 for the named cases. Add `-k cluster_global` to the gfx1250 race
+invocation to run the [cluster handoffs](corpus/race/integration/hip_race_gfx1250_test.hip).
+Start with `cluster_global_handoff`. Workgroup B reads 11, then A writes
+22 and hands the same words back to B through a cluster barrier. Moving
+A's store wait after its signal gives RAW. Omitting B's invalidate gives
+VISIBILITY. The one-wave-per-workgroup cases record how many lanes read
+11 or 22 on the second load in `gtest.xml`. The relay cases use a second
+wave in each workgroup to pass the ordering through local barriers.
+
 CI orchestration remains in rocm-systems. Its
 `.github/workflows/rocjitsu-corpus-tests.yml` runs this suite in the Release
 lane and selects the corpus revision through both the `corpus_ref` dispatch

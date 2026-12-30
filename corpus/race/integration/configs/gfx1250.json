@@ -109,6 +109,17 @@
     "named_then_workgroup_barrier_exited_writer",
     "cluster_barrier_exited_writer_race",
     "cluster_then_workgroup_barrier_exited_writer",
+    "cluster_global_handoff",
+    "cluster_global_store_wait_after_signal_race",
+    "cluster_global_read_before_wait_race",
+    "cluster_global_no_invalidate_race",
+    "cluster_global_invalidate_before_wait_race",
+    "cluster_global_se_load",
+    "cluster_global_wbinv",
+    "cluster_global_check_disabled",
+    "cluster_global_relay",
+    "cluster_global_relay_early_cluster_signal_race",
+    "cluster_global_relay_early_local_signal_race",
     "barrier_exited_lds_writer",
     "barrier_exited_lds_writer_implicit_wait",
     "barrier_exited_lds_writer_race",
@@ -177,5 +188,17 @@
     "split_barrier_signal_then_exit_race",
     "split_barrier_pingpong",
     "split_barrier_pingpong_wait_after_signal_race"
+  ],
+  "global_memory_tests": [
+    "cluster_global_handoff",
+    "cluster_global_store_wait_after_signal_race",
+    "cluster_global_read_before_wait_race",
+    "cluster_global_no_invalidate_race",
+    "cluster_global_invalidate_before_wait_race",
+    "cluster_global_se_load",
+    "cluster_global_wbinv",
+    "cluster_global_relay",
+    "cluster_global_relay_early_cluster_signal_race",
+    "cluster_global_relay_early_local_signal_race"
   ]
 }

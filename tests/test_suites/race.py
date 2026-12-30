@@ -88,7 +88,7 @@ def load_target_configs(config_files: tuple[str, ...] | list[str]) -> list[dict]
         config_files,
         repo_root=REPO_ROOT,
         required_fields=("cases",),
-        allowed_fields=("cases", "lds_waw_tests"),
+        allowed_fields=("cases", "lds_waw_tests", "global_memory_tests"),
     )
     for config in configs:
         cases = config["cases"]
@@ -102,16 +102,19 @@ def load_target_configs(config_files: tuple[str, ...] | list[str]) -> list[dict]
             )
         if len(cases) != len(set(cases)):
             raise ValueError(f"{config['_path']} field 'cases' contains duplicates")
-        waw_tests = config.get("lds_waw_tests", [])
-        validate_string_list(config["_path"], waw_tests, "lds_waw_tests")
-        if len(waw_tests) != len(set(waw_tests)):
+        for field in ("lds_waw_tests", "global_memory_tests"):
+            names = config.get(field, [])
+            validate_string_list(config["_path"], names, field)
+            if len(names) != len(set(names)):
+                raise ValueError(f"{config['_path']} field '{field}' contains duplicates")
+            if unknown := set(names) - set(cases):
+                raise ValueError(
+                    f"{config['_path']} field '{field}' names unknown cases: "
+                    + ", ".join(sorted(unknown))
+                )
+        if config.get("global_memory_tests") and config["target"] != "gfx1250":
             raise ValueError(
-                f"{config['_path']} field 'lds_waw_tests' contains duplicates"
-            )
-        if unknown := set(waw_tests) - set(cases):
-            raise ValueError(
-                f"{config['_path']} field 'lds_waw_tests' names unknown cases: "
-                + ", ".join(sorted(unknown))
+                f"{config['_path']} field 'global_memory_tests' requires gfx1250"
             )
     return configs
 
@@ -276,6 +279,7 @@ def run(case: CorpusCase, build_result: BuildResult, context: RunContext) -> Non
         sink_dir,
         target=case.target,
         lds_waw=case.metadata["name"] in target_config.get("lds_waw_tests", []),
+        global_memory=case.metadata["name"] in target_config.get("global_memory_tests", []),
     )
     gtest_report = case_dir / "gtest.xml"
     command = [
@@ -425,6 +429,7 @@ def _materialize_config(
     *,
     target: str,
     lds_waw: bool = False,
+    global_memory: bool = False,
 ) -> None:
     value = _load_base_config(base_path, target=target)
     value["wait_checking"] = "on"
@@ -432,6 +437,8 @@ def _materialize_config(
     value["plugins"] = {"race": {}}
     if lds_waw:
         value["plugins"]["race"]["lds_waw"] = True
+    if global_memory:
+        value["plugins"]["race"]["global_max_records"] = 4096
     value["sinks"] = {"types": ["file"], "dir": str(sink_dir)}
     output_path.write_text(
         json.dumps(value, indent=2, sort_keys=True, allow_nan=False) + "\n",
