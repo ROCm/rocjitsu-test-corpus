@@ -215,6 +215,22 @@ TEST(RaceLogExpectationTest, IgnoresUnknownHeaderField) {
   EXPECT_EQ(parsed.records.front().conflict, "unknown");
 }
 
+TEST(RaceLogExpectationTest, PreservesGlobalAddressAndProducerContext) {
+  const auto parsed = parse(
+      "RACE kernel=handoff symbol=handoff dispatch=3 type=GLOBAL access=read reg=-1 "
+      "wave=0 lane=0 wg=1,0,0 conflict=VISIBILITY address=0x123456780004 "
+      "producer_wg=0 producer_wave=2 producer_lane=7\n"
+      "END_RACE\n");
+  ASSERT_TRUE(parsed.ok()) << parsed.error;
+  ASSERT_EQ(parsed.records.size(), 1u);
+  const auto &record = parsed.records.front();
+  EXPECT_EQ(record.address, "0x123456780004");
+  EXPECT_EQ(record.producer_workgroup, "0");
+  EXPECT_EQ(record.producer_wave, 2);
+  EXPECT_EQ(record.producer_lane, 7);
+  EXPECT_EQ(record.workgroup, "1,0,0");
+}
+
 TEST(RaceLogExpectationTest, MissingEnvironmentFails) {
   EnvironmentGuard environment("RJ_SINK_DIR");
   environment.unset();

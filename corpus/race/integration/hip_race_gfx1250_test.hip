@@ -5,7 +5,8 @@
 /// @brief gfx1250 HIP race detector tests: split wait counters, tensor DMA
 ///        (tensor_load_to_lds, tensor_store_from_lds), async copies
 ///        (global_load_async_to_lds, global_store_async_from_lds) and split
-///        barriers (s_barrier_signal, s_barrier_wait).
+///        barriers (s_barrier_signal, s_barrier_wait), including global
+///        memory handoffs between workgroups in a cluster.
 ///
 /// A tensor load writes LDS and a tensor store reads it, asynchronously, until
 /// s_wait_tensorcnt retires the transfer. Transfers from one wave complete in
@@ -25,9 +26,13 @@
 #include "race_test_support.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#include <sstream>
+#include <string_view>
 #include <vector>
 
 int main(int argc, char **argv) {
@@ -2470,21 +2475,21 @@ __global__ void cluster_barrier_exited_writer_kernel(int *out) {
     out[threadIdx.x] = ldsReadAndWait(address + kTileBytes);
 }
 
-template <bool WorkgroupAfter> void launchClusterExitedWriter(int *out) {
+template <typename Kernel, typename... Args>
+void launchCluster(int threads, Kernel kernel, Args... args) {
   hipLaunchAttribute cluster{};
   cluster.id = hipLaunchAttributeClusterDimension;
   cluster.value.clusterDim = {2, 1, 1};
   hipLaunchConfig_t config{};
   config.gridDim = dim3(2);
-  config.blockDim = dim3(2 * kWave);
+  config.blockDim = dim3(threads);
   config.attrs = &cluster;
   config.numAttrs = 1;
-  RACE_HIP_CHECK(
-      hipLaunchKernelEx(&config, cluster_barrier_exited_writer_kernel<WorkgroupAfter>, out));
+  RACE_HIP_CHECK(hipLaunchKernelEx(&config, kernel, args...));
 }
 
 TEST_F(Gfx1250RaceTest, cluster_barrier_exited_writer_race) {
-  launchClusterExitedWriter<false>(alloc<int>(kWave));
+  launchCluster(2 * kWave, cluster_barrier_exited_writer_kernel<false>, alloc<int>(kWave));
   sync();
   ExpectRace({.kernel = "cluster_barrier_exited_writer_kernel",
               .type = "LDS",
@@ -2497,10 +2502,266 @@ TEST_F(Gfx1250RaceTest, cluster_barrier_exited_writer_race) {
 
 TEST_F(Gfx1250RaceTest, cluster_then_workgroup_barrier_exited_writer) {
   int *out = alloc<int>(kWave);
-  launchClusterExitedWriter<true>(out);
+  launchCluster(2 * kWave, cluster_barrier_exited_writer_kernel<true>, out);
   sync();
   ExpectValues(out, range(kWave + 11));
   ExpectNoRace();
+}
+
+// --- Cluster barriers and shared global memory (CDNA5 ISA 4.1.1 and 5.6.6) ---
+
+__device__ inline void clusterSignal() { asm volatile("s_barrier_signal -3" ::: "memory"); }
+
+__device__ inline void clusterWait() { asm volatile("s_barrier_wait -3" ::: "memory"); }
+
+__device__ inline void storeGlobal(int *word, int value) {
+  asm volatile("global_store_b32 %0, %1, off scope:SCOPE_SE"
+               :
+               : "v"(word), "v"(value)
+               : "memory");
+}
+
+__device__ inline void waitStorecnt() { asm volatile("s_wait_storecnt 0" ::: "memory"); }
+
+template <bool ScopeSe = false> __device__ inline int loadGlobalAndWait(const int *word) {
+  int value;
+  if constexpr (ScopeSe)
+    asm volatile("global_load_b32 %0, %1, off scope:SCOPE_SE\n"
+                 "s_wait_loadcnt 0"
+                 : "=v"(value)
+                 : "v"(word)
+                 : "memory");
+  else
+    asm volatile("global_load_b32 %0, %1, off\n"
+                 "s_wait_loadcnt 0"
+                 : "=v"(value)
+                 : "v"(word)
+                 : "memory");
+  return value;
+}
+
+enum class Handoff {
+  Invalidate,
+  LateStoreWait,
+  EarlyRead,
+  NoInvalidate,
+  EarlyInvalidate,
+  ScopedLoad,
+  WritebackInvalidate,
+};
+
+// One wave per workgroup. Each lane of B caches 11 before A writes 22 to the
+// same word. Round 0 protects the first read. Round 1 hands the new value to B.
+//
+// A (workgroup 0)              B (workgroup 1)
+// store 22
+// wait_storecnt 0
+// signal -3                    signal -3
+// wait -3                      wait -3
+//                              invalidate SE
+//                              load, wait_loadcnt 0
+template <Handoff Mode>
+__attribute__((cluster_dims(2, 1, 1), amdgpu_flat_work_group_size(kWave, kWave)))
+__global__ void cluster_global_kernel(int *words, int *reads) {
+  int *word = words + lane();
+  int before = 0;
+  if (blockIdx.x == 1)
+    before = loadGlobalAndWait(word);
+  clusterSignal();
+  clusterWait();
+
+  if (blockIdx.x == 0) {
+    storeGlobal(word, 22);
+    if constexpr (Mode == Handoff::LateStoreWait) {
+      clusterSignal();
+      waitStorecnt();
+    } else {
+      waitStorecnt();
+      clusterSignal();
+    }
+    clusterWait();
+    return;
+  }
+
+  clusterSignal();
+  if constexpr (Mode == Handoff::EarlyInvalidate)
+    asm volatile("global_inv scope:SCOPE_SE" ::: "memory");
+  if constexpr (Mode != Handoff::EarlyRead)
+    clusterWait();
+  if constexpr (Mode == Handoff::WritebackInvalidate)
+    asm volatile("global_wbinv scope:SCOPE_SE" ::: "memory");
+  else if constexpr (Mode == Handoff::Invalidate || Mode == Handoff::LateStoreWait ||
+                     Mode == Handoff::EarlyRead)
+    asm volatile("global_inv scope:SCOPE_SE" ::: "memory");
+  const int after = loadGlobalAndWait<Mode == Handoff::ScopedLoad>(word);
+  if constexpr (Mode == Handoff::EarlyRead)
+    clusterWait();
+  reads[lane()] = before;
+  reads[kWave + lane()] = after;
+}
+
+// The reported access is the later one. When the load can run first, check
+// that both the workgroups and marked instructions reverse with the conflict.
+void expectClusterConflict(const int *words, const char *kernel,
+                           std::initializer_list<std::string_view> conflicts, int reader_wave = 0) {
+  const auto parsed = rocjitsu::test::parseRaceLogFromEnvironment();
+  ASSERT_TRUE(parsed.ok()) << parsed.error;
+  ASSERT_EQ(parsed.records.size(), 1u);
+  const auto &record = parsed.records.front();
+  EXPECT_NE(std::ranges::find(conflicts, record.conflict), conflicts.end())
+      << "Unexpected conflict " << record.conflict;
+  const bool read_first = record.conflict == "WAR";
+  EXPECT_EQ(record.producer_workgroup, read_first ? "1" : "0");
+  EXPECT_EQ(record.producer_wave, read_first ? reader_wave : 0);
+  EXPECT_EQ(record.producer_lane, 0);
+  EXPECT_EQ(record.workgroup, read_first ? "0,0,0" : "1,0,0");
+  EXPECT_EQ(record.reg, -1);
+  std::ostringstream address;
+  address << "0x" << std::hex << reinterpret_cast<uintptr_t>(words);
+  EXPECT_EQ(record.address, address.str());
+  const auto matched = rocjitsu::test::matchRaceRecord(
+      record, {.kernel = kernel,
+               .type = "GLOBAL",
+               .access = read_first ? "write" : "read",
+               .wave = read_first ? 0 : reader_wave,
+               .lane = 0,
+               .producer = read_first ? "global_load_b32" : "global_store_b32",
+               .consumer = read_first ? "global_store_b32" : "global_load_b32"});
+  EXPECT_TRUE(matched.ok()) << matched.message();
+}
+
+// Keep the observed values in the case's GoogleTest XML. A racy load can
+// return fresh data, so only the clean cases require all lanes to read 22.
+template <Handoff Mode> void runClusterHandoff(int *words, int *reads) {
+  launchCluster(kWave, cluster_global_kernel<Mode>, words, reads);
+  RACE_HIP_CHECK(hipDeviceSynchronize());
+  std::array<int, 2 * kWave> values;
+  RACE_HIP_CHECK(
+      hipMemcpy(values.data(), reads, values.size() * sizeof(int), hipMemcpyDeviceToHost));
+  const auto second = values.begin() + kWave;
+  EXPECT_EQ(std::count(values.begin(), second, 11), kWave);
+  const int fresh = std::count(second, values.end(), 22);
+  ::testing::Test::RecordProperty("lanes_reading_11", std::count(second, values.end(), 11));
+  ::testing::Test::RecordProperty("lanes_reading_22", fresh);
+  if constexpr (Mode == Handoff::Invalidate || Mode == Handoff::ScopedLoad ||
+                Mode == Handoff::WritebackInvalidate)
+    EXPECT_EQ(fresh, kWave);
+}
+
+TEST_F(Gfx1250RaceTest, cluster_global_handoff) {
+  runClusterHandoff<Handoff::Invalidate>(allocFilled(kWave, 11), alloc<int>(2 * kWave));
+  ExpectNoRace();
+}
+
+TEST_F(Gfx1250RaceTest, cluster_global_store_wait_after_signal_race) {
+  int *words = allocFilled(kWave, 11);
+  runClusterHandoff<Handoff::LateStoreWait>(words, alloc<int>(2 * kWave));
+  expectClusterConflict(words, "cluster_global_kernel", {"RAW"});
+}
+
+TEST_F(Gfx1250RaceTest, cluster_global_read_before_wait_race) {
+  int *words = allocFilled(kWave, 11);
+  runClusterHandoff<Handoff::EarlyRead>(words, alloc<int>(2 * kWave));
+  expectClusterConflict(words, "cluster_global_kernel", {"RAW", "WAR"});
+}
+
+TEST_F(Gfx1250RaceTest, cluster_global_no_invalidate_race) {
+  int *words = allocFilled(kWave, 11);
+  runClusterHandoff<Handoff::NoInvalidate>(words, alloc<int>(2 * kWave));
+  expectClusterConflict(words, "cluster_global_kernel", {"VISIBILITY"});
+}
+
+TEST_F(Gfx1250RaceTest, cluster_global_invalidate_before_wait_race) {
+  int *words = allocFilled(kWave, 11);
+  runClusterHandoff<Handoff::EarlyInvalidate>(words, alloc<int>(2 * kWave));
+  expectClusterConflict(words, "cluster_global_kernel", {"VISIBILITY"});
+}
+
+TEST_F(Gfx1250RaceTest, cluster_global_se_load) {
+  runClusterHandoff<Handoff::ScopedLoad>(allocFilled(kWave, 11), alloc<int>(2 * kWave));
+  ExpectNoRace();
+}
+
+TEST_F(Gfx1250RaceTest, cluster_global_wbinv) {
+  runClusterHandoff<Handoff::WritebackInvalidate>(allocFilled(kWave, 11), alloc<int>(2 * kWave));
+  ExpectNoRace();
+}
+
+// Repeat the late store wait with the race plugin's default settings.
+TEST_F(Gfx1250RaceTest, cluster_global_check_disabled) {
+  runClusterHandoff<Handoff::LateStoreWait>(allocFilled(kWave, 11), alloc<int>(2 * kWave));
+  ExpectNoRace();
+}
+
+enum class Relay { Ordered, EarlyClusterSignal, EarlyLocalSignal };
+
+// A0 writes, A1 signals the cluster, B0 waits and relays to B1. B1's own
+// cluster wait comes after its load, so the only path to it is through B0.
+// Both relays must wait for the incoming barrier before signalling the next.
+//
+// A0                A1               B0               B1
+// store, drain
+// local barrier     local barrier
+//                   cluster signal   cluster signal
+// cluster wait      cluster wait     cluster wait
+//                                    local barrier    local barrier
+//                                                     load SE, drain
+//                                                     cluster wait
+template <Relay Mode>
+__attribute__((cluster_dims(2, 1, 1), amdgpu_flat_work_group_size(2 * kWave, 2 * kWave)))
+__global__ void cluster_global_relay_kernel(int *words, int *out) {
+  int *word = words + lane();
+  if (blockIdx.x == 0) {
+    if (waveIndex() == 0) {
+      storeGlobal(word, 22);
+      waitStorecnt();
+      barrier();
+    } else {
+      barrierSignal();
+      if constexpr (Mode == Relay::EarlyClusterSignal)
+        clusterSignal();
+      barrierWait();
+      if constexpr (Mode != Relay::EarlyClusterSignal)
+        clusterSignal();
+    }
+    clusterWait();
+  } else if (waveIndex() == 0) {
+    clusterSignal();
+    if constexpr (Mode == Relay::EarlyLocalSignal)
+      barrierSignal();
+    clusterWait();
+    if constexpr (Mode != Relay::EarlyLocalSignal)
+      barrierSignal();
+    barrierWait();
+  } else {
+    barrier();
+    out[lane()] = loadGlobalAndWait<true>(word);
+    clusterWait();
+  }
+}
+
+TEST_F(Gfx1250RaceTest, cluster_global_relay) {
+  int *out = alloc<int>(kWave);
+  launchCluster(2 * kWave, cluster_global_relay_kernel<Relay::Ordered>, allocFilled(kWave, 11), out);
+  sync();
+  ExpectNoRace();
+  ExpectValues(out, std::vector<int>(kWave, 22));
+}
+
+TEST_F(Gfx1250RaceTest, cluster_global_relay_early_cluster_signal_race) {
+  int *words = allocFilled(kWave, 11);
+  launchCluster(2 * kWave, cluster_global_relay_kernel<Relay::EarlyClusterSignal>, words,
+                alloc<int>(kWave));
+  sync();
+  expectClusterConflict(words, "cluster_global_relay_kernel", {"RAW", "WAR"}, 1);
+}
+
+TEST_F(Gfx1250RaceTest, cluster_global_relay_early_local_signal_race) {
+  int *words = allocFilled(kWave, 11);
+  launchCluster(2 * kWave, cluster_global_relay_kernel<Relay::EarlyLocalSignal>, words,
+                alloc<int>(kWave));
+  sync();
+  expectClusterConflict(words, "cluster_global_relay_kernel", {"RAW", "WAR"}, 1);
 }
 
 // --- Counter-capacity backpressure ---
