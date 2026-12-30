@@ -2606,28 +2606,39 @@ void expectClusterConflict(const int *words, const char *kernel,
                            std::initializer_list<std::string_view> conflicts, int reader_wave = 0) {
   const auto parsed = rocjitsu::test::parseRaceLogFromEnvironment();
   ASSERT_TRUE(parsed.ok()) << parsed.error;
-  ASSERT_EQ(parsed.records.size(), 1u);
-  const auto &record = parsed.records.front();
-  EXPECT_NE(std::ranges::find(conflicts, record.conflict), conflicts.end())
-      << "Unexpected conflict " << record.conflict;
-  const bool read_first = record.conflict == "WAR";
-  EXPECT_EQ(record.producer_workgroup, read_first ? "1" : "0");
-  EXPECT_EQ(record.producer_wave, read_first ? reader_wave : 0);
-  EXPECT_EQ(record.producer_lane, 0);
-  EXPECT_EQ(record.workgroup, read_first ? "0,0,0" : "1,0,0");
-  EXPECT_EQ(record.reg, -1);
-  std::ostringstream address;
-  address << "0x" << std::hex << reinterpret_cast<uintptr_t>(words);
-  EXPECT_EQ(record.address, address.str());
-  const auto matched = rocjitsu::test::matchRaceRecord(
-      record, {.kernel = kernel,
-               .type = "GLOBAL",
-               .access = read_first ? "write" : "read",
-               .wave = read_first ? 0 : reader_wave,
-               .lane = 0,
-               .producer = read_first ? "global_load_b32" : "global_store_b32",
-               .consumer = read_first ? "global_store_b32" : "global_load_b32"});
-  EXPECT_TRUE(matched.ok()) << matched.message();
+  const auto &records = parsed.records;
+  ASSERT_FALSE(records.empty()) << "Expected a global conflict";
+  ASSERT_LE(records.size(), conflicts.size());
+  // Two workers can visit different parts of the 128-byte row in opposite
+  // orders. Allow one report per direction, each on a different word.
+  if (records.size() == 2) {
+    EXPECT_NE(records.front().conflict, records.back().conflict);
+    EXPECT_NE(records.front().lane, records.back().lane);
+  }
+  EXPECT_TRUE(std::ranges::any_of(records, [](const auto &record) { return record.lane == 0; }));
+  for (const auto &record : records) {
+    EXPECT_NE(std::ranges::find(conflicts, record.conflict), conflicts.end())
+        << "Unexpected conflict " << record.conflict;
+    const bool read_first = record.conflict == "WAR";
+    EXPECT_EQ(record.producer_workgroup, read_first ? "1" : "0");
+    EXPECT_EQ(record.producer_wave, read_first ? reader_wave : 0);
+    EXPECT_EQ(record.workgroup, read_first ? "0,0,0" : "1,0,0");
+    EXPECT_EQ(record.reg, -1);
+    ASSERT_GE(record.producer_lane, 0);
+    ASSERT_LT(record.producer_lane, kWave);
+    std::ostringstream address;
+    address << "0x" << std::hex << reinterpret_cast<uintptr_t>(words + record.producer_lane);
+    EXPECT_EQ(record.address, address.str());
+    const auto matched = rocjitsu::test::matchRaceRecord(
+        record, {.kernel = kernel,
+                 .type = "GLOBAL",
+                 .access = read_first ? "write" : "read",
+                 .wave = read_first ? 0 : reader_wave,
+                 .lane = record.producer_lane,
+                 .producer = read_first ? "global_load_b32" : "global_store_b32",
+                 .consumer = read_first ? "global_store_b32" : "global_load_b32"});
+    EXPECT_TRUE(matched.ok()) << matched.message();
+  }
 }
 
 // Keep the observed values in the case's GoogleTest XML. A racy load can
